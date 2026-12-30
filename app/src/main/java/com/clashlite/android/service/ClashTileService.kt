@@ -26,21 +26,21 @@ class ClashTileService : TileService() {
         when (VpnController.vpnState.value) {
             VpnState.RUNNING -> {
                 tile.state = Tile.STATE_ACTIVE
-                tile.label = "ClashLite"
+                tile.label = "Clash"
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     tile.subtitle = "已连接"
                 }
             }
             VpnState.STARTING -> {
                 tile.state = Tile.STATE_ACTIVE
-                tile.label = "ClashLite"
+                tile.label = "Clash"
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     tile.subtitle = "连接中..."
                 }
             }
             VpnState.STOPPED, VpnState.STOPPING -> {
                 tile.state = Tile.STATE_INACTIVE
-                tile.label = "ClashLite"
+                tile.label = "Clash"
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     tile.subtitle = "未连接"
                 }

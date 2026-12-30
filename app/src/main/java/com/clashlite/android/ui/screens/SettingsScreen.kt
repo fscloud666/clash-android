@@ -243,7 +243,7 @@ fun SettingsScreen(
                     )
                 }
                 Text(
-                    text = "• 可在系统下拉控制中心添加「ClashLite」快捷磁贴，实现一键开关。\n" +
+                    text = "• 可在系统下拉控制中心添加「Clash」快捷磁贴，实现一键开关。\n" +
                         "• 无广告、无第三方统计与追踪 SDK，所有配置仅保存在本地。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

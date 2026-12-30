@@ -135,7 +135,7 @@ class ClashVpnService : VpnService() {
 
     private fun buildTunInterface(settings: AppSettings): ParcelFileDescriptor? {
         val builder = Builder()
-            .setSession("ClashLite")
+            .setSession("Clash")
             .setMtu(TUN_MTU)
             .addAddress(TUN_ADDRESS_V4, 30)
             .addDnsServer(TUN_DNS_V4)
@@ -245,7 +245,7 @@ class ClashVpnService : VpnService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "ClashLite 代理服务",
+                "Clash 代理服务",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "保持代理隧道在后台稳定运行"
@@ -271,7 +271,7 @@ class ClashVpnService : VpnService() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_tile_shield)
-            .setContentTitle("ClashLite")
+            .setContentTitle("Clash")
             .setContentText(statusText)
             .setOngoing(true)
             .setSilent(true)

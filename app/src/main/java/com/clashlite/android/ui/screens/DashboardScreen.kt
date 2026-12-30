@@ -114,7 +114,7 @@ fun DashboardScreen(
         ) {
             Column {
                 Text(
-                    text = "ClashLite",
+                    text = "Clash",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.SemiBold
                 )
