@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -45,18 +48,27 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Build Debug & Release APKs
+      - name: Build APK
         run: |
-          gradle assembleDebug assembleRelease
+          gradle assembleDebug
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Clash.apk
 
-      - name: Upload Debug APK
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Clash-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: Clash-apk
+          path: dist/Clash.apk
 
-      - name: Upload Release APK (unsigned)
-        uses: actions/upload-artifact@v4
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
         with:
-          name: Clash-release-unsigned-apk
-          path: app/build/outputs/apk/release/*.apk
+          tag_name: latest
+          name: Clash Android (Latest Build)
+          body: |
+            自动构建的 Clash Android 测试版安装包（内置 mihomo 内核、Karing 风格分应用代理、快捷磁贴与始终开启 VPN）。
+
+            直接下载下方 **`Clash.apk`** 即可在安卓手机安装。
+          prerelease: true
+          make_latest: true
+          files: dist/Clash.apk
