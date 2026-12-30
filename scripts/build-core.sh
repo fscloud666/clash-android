@@ -27,8 +27,9 @@ fi
 mkdir -p "${OUT_DIR}"
 cd "${CORE_DIR}"
 
-echo "==> Tidying Go modules (fetching mihomo)..."
+echo "==> Tidying Go modules (fetching mihomo & gomobile bind)..."
 go mod tidy
+go get golang.org/x/mobile/bind@latest
 gomobile init
 
 echo "==> Compiling mihomo Android AAR -> ${OUT_AAR}"

@@ -19,16 +19,19 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Go 1.23
+      - name: Set up Go 1.24
         uses: actions/setup-go@v5
         with:
-          go-version: "1.23"
+          go-version: "1.24"
 
-      - name: Setup Android SDK & NDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK for gomobile
+      - name: Install Android SDK 35 & NDK for gomobile
         run: |
+          SDK_BIN="${ANDROID_HOME}/cmdline-tools/latest/bin"
+          if [ ! -x "${SDK_BIN}/sdkmanager" ]; then
+            SDK_BIN="$(dirname "$(find "${ANDROID_HOME}/cmdline-tools" -name sdkmanager | head -n 1)")"
+          fi
+          export PATH="${SDK_BIN}:${PATH}"
+          yes | sdkmanager --licenses >/dev/null || true
           sdkmanager --install "ndk;26.3.11579264" "platforms;android-35" "build-tools;35.0.0"
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/26.3.11579264" >> "$GITHUB_ENV"
 
