@@ -90,9 +90,16 @@ func IsRunning() bool {
 	return running
 }
 
+const defaultTestURL = "https://www.gstatic.com/generate_204"
+
+type proxyGroupAdapter interface {
+	Now() string
+	All() []string
+}
+
 // SetMode switches mihomo routing mode: "rule", "global", or "direct".
 func SetMode(mode string) error {
-	m, ok := constant.ModeMapping[strings.ToLower(mode)]
+	m, ok := tunnel.ModeMapping[strings.ToLower(mode)]
 	if !ok {
 		return fmt.Errorf("invalid mode: %s", mode)
 	}
@@ -118,7 +125,7 @@ func GetProxiesJSON() string {
 		if !ok {
 			continue
 		}
-		group, ok := wrapper.ProxyAdapter.(constant.ProxyGroup)
+		group, ok := wrapper.ProxyAdapter.(proxyGroupAdapter)
 		if !ok {
 			continue
 		}
@@ -127,7 +134,11 @@ func GetProxiesJSON() string {
 		delays := make(map[string]uint16, len(allNames))
 		for _, nodeName := range allNames {
 			if node, exists := proxies[nodeName]; exists {
-				delays[nodeName] = node.LastDelay()
+				delay := node.LastDelayForTestUrl(defaultTestURL)
+				if delay == 0 {
+					delay = node.LastDelayForTestUrl("")
+				}
+				delays[nodeName] = delay
 			}
 		}
 
@@ -188,7 +199,7 @@ func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) 
 		return "{}", fmt.Errorf("invalid proxy wrapper: %s", groupName)
 	}
 
-	group, ok := wrapper.ProxyAdapter.(constant.ProxyGroup)
+	group, ok := wrapper.ProxyAdapter.(proxyGroupAdapter)
 	if !ok {
 		return "{}", fmt.Errorf("not a proxy group: %s", groupName)
 	}
