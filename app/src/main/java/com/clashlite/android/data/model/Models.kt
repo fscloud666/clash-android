@@ -1,0 +1,81 @@
+package com.clashlite.android.data.model
+
+import kotlinx.serialization.Serializable
+
+enum class ProxyMode(val coreValue: String, val label: String) {
+    RULE("rule", "规则"),
+    GLOBAL("global", "全局"),
+    DIRECT("direct", "直连");
+
+    companion object {
+        fun fromCore(value: String): ProxyMode =
+            entries.firstOrNull { it.coreValue.equals(value, ignoreCase = true) } ?: RULE
+    }
+}
+
+enum class PerAppProxyMode(val label: String, val description: String) {
+    BYPASS("黑名单模式（绕过选中应用）", "选中的应用直连，其余应用走代理"),
+    PROXY("白名单模式（仅代理选中应用）", "仅选中的应用走代理，其余应用直连")
+}
+
+enum class ThemeMode(val label: String) {
+    SYSTEM("跟随系统"),
+    LIGHT("浅色"),
+    DARK("深色")
+}
+
+enum class VpnState {
+    STOPPED,
+    STARTING,
+    RUNNING,
+    STOPPING
+}
+
+@Serializable
+data class ProfileItem(
+    val id: String,
+    val name: String,
+    val url: String = "",
+    val fileName: String,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val uploadBytes: Long = 0L,
+    val downloadBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val expireTimestamp: Long = 0L
+)
+
+@Serializable
+data class ProxyGroup(
+    val name: String,
+    val type: String,
+    val now: String = "",
+    val all: List<String> = emptyList(),
+    val delays: Map<String, Int> = emptyMap()
+)
+
+@Serializable
+data class TrafficStats(
+    val up: Long = 0L,
+    val down: Long = 0L,
+    val upTotal: Long = 0L,
+    val downTotal: Long = 0L
+)
+
+data class InstalledAppInfo(
+    val packageName: String,
+    val appName: String,
+    val isSystemApp: Boolean
+)
+
+data class AppSettings(
+    val proxyMode: ProxyMode = ProxyMode.RULE,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val perAppEnabled: Boolean = false,
+    val perAppMode: PerAppProxyMode = PerAppProxyMode.BYPASS,
+    val selectedPackages: Set<String> = emptySet(),
+    val hideSystemApps: Boolean = true,
+    val ipv6Enabled: Boolean = false,
+    val bypassPrivateNetworks: Boolean = true,
+    val autoStartOnBoot: Boolean = false,
+    val activeProfileId: String? = null
+)
