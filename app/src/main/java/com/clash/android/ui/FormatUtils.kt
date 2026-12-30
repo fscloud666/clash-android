@@ -1,4 +1,4 @@
-package com.clashlite.android.ui
+package com.clash.android.ui
 
 import java.text.SimpleDateFormat
 import java.util.Date

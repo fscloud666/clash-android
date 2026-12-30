@@ -1,11 +1,11 @@
-package com.clashlite.android
+package com.clash.android
 
 import android.app.Application
-import com.clashlite.android.data.repository.AppListRepository
-import com.clashlite.android.data.repository.ProfileRepository
-import com.clashlite.android.data.repository.SettingsRepository
+import com.clash.android.data.repository.AppListRepository
+import com.clash.android.data.repository.ProfileRepository
+import com.clash.android.data.repository.SettingsRepository
 
-class ClashLiteApp : Application() {
+class ClashApp : Application() {
 
     lateinit var settingsRepository: SettingsRepository
         private set

@@ -1,11 +1,11 @@
-package com.clashlite.android.core
+package com.clash.android.core
 
-import com.clashlite.android.data.model.ProxyGroup
-import com.clashlite.android.data.model.TrafficStats
+import com.clash.android.data.model.ProxyGroup
+import com.clash.android.data.model.TrafficStats
 import kotlinx.serialization.json.Json
 
 /**
- * Reflection-based bridge to the gomobile-compiled mihomo core (`com.clashlite.core.Core`).
+ * Reflection-based bridge to the gomobile-compiled mihomo core (`com.clash.core.Core`).
  *
  * Why reflection?
  * 1. Allows Android Studio to sync & compile the app even before running `scripts/build-core.sh`.
@@ -13,7 +13,7 @@ import kotlinx.serialization.json.Json
  */
 object MihomoBridge {
 
-    private const val CORE_CLASS = "com.clashlite.core.Core"
+    private const val CORE_CLASS = "com.clash.core.Core"
 
     private val json = Json {
         ignoreUnknownKeys = true

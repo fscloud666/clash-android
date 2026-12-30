@@ -1,4 +1,4 @@
-package com.clashlite.android.ui.screens
+package com.clash.android.ui.screens
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
@@ -48,14 +48,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.clashlite.android.core.MihomoBridge
-import com.clashlite.android.data.model.AppSettings
-import com.clashlite.android.data.model.PerAppProxyMode
-import com.clashlite.android.data.model.ProfileItem
-import com.clashlite.android.data.model.ProxyMode
-import com.clashlite.android.data.model.TrafficStats
-import com.clashlite.android.data.model.VpnState
-import com.clashlite.android.ui.FormatUtils
+import com.clash.android.core.MihomoBridge
+import com.clash.android.data.model.AppSettings
+import com.clash.android.data.model.PerAppProxyMode
+import com.clash.android.data.model.ProfileItem
+import com.clash.android.data.model.ProxyMode
+import com.clash.android.data.model.TrafficStats
+import com.clash.android.data.model.VpnState
+import com.clash.android.ui.FormatUtils
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)

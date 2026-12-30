@@ -1,7 +1,7 @@
-package com.clashlite.android.data.repository
+package com.clash.android.data.repository
 
 import android.content.Context
-import com.clashlite.android.data.model.ProfileItem
+import com.clash.android.data.model.ProfileItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

@@ -1,4 +1,4 @@
-package com.clashlite.android
+package com.clash.android
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -35,13 +35,13 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.clashlite.android.ui.MainViewModel
-import com.clashlite.android.ui.screens.DashboardScreen
-import com.clashlite.android.ui.screens.PerAppProxyScreen
-import com.clashlite.android.ui.screens.ProfilesScreen
-import com.clashlite.android.ui.screens.ProxiesScreen
-import com.clashlite.android.ui.screens.SettingsScreen
-import com.clashlite.android.ui.theme.ClashLiteTheme
+import com.clash.android.ui.MainViewModel
+import com.clash.android.ui.screens.DashboardScreen
+import com.clash.android.ui.screens.PerAppProxyScreen
+import com.clash.android.ui.screens.ProfilesScreen
+import com.clash.android.ui.screens.ProxiesScreen
+import com.clash.android.ui.screens.SettingsScreen
+import com.clash.android.ui.theme.ClashTheme
 
 private enum class TopTab(val route: String, val label: String, val icon: ImageVector) {
     DASHBOARD("dashboard", "首页", Icons.Rounded.Home),
@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
         requestNotificationPermissionIfNeeded()
 
         setContent {
-            ClashLiteRoot()
+            ClashRoot()
         }
     }
 
@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ClashLiteRoot(vm: MainViewModel = viewModel()) {
+private fun ClashRoot(vm: MainViewModel = viewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val profiles by vm.profiles.collectAsStateWithLifecycle()
     val vpnState by vm.vpnState.collectAsStateWithLifecycle()
@@ -111,7 +111,7 @@ private fun ClashLiteRoot(vm: MainViewModel = viewModel()) {
     val activeProfile = profiles.firstOrNull { it.id == settings.activeProfileId }
         ?: profiles.firstOrNull()
 
-    ClashLiteTheme(themeMode = settings.themeMode) {
+    ClashTheme(themeMode = settings.themeMode) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {

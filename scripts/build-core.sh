@@ -37,7 +37,7 @@ gomobile bind \
   -v \
   -target=android/arm64,android/arm,android/amd64 \
   -androidapi 26 \
-  -javapkg=com.clashlite \
+  -javapkg=com.clash \
   -ldflags="-s -w" \
   -o "${OUT_AAR}" \
   .

@@ -1,4 +1,4 @@
-package com.clashlite.android.data.repository
+package com.clash.android.data.repository
 
 import android.content.Context
 import androidx.datastore.core.DataStore
@@ -8,15 +8,15 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.clashlite.android.data.model.AppSettings
-import com.clashlite.android.data.model.PerAppProxyMode
-import com.clashlite.android.data.model.ProxyMode
-import com.clashlite.android.data.model.ThemeMode
+import com.clash.android.data.model.AppSettings
+import com.clash.android.data.model.PerAppProxyMode
+import com.clash.android.data.model.ProxyMode
+import com.clash.android.data.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
-private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "clashlite_settings")
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "clash_settings")
 
 class SettingsRepository(private val context: Context) {
 

@@ -1,14 +1,14 @@
-package com.clashlite.android.service
+package com.clash.android.service
 
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import androidx.core.content.ContextCompat
-import com.clashlite.android.core.MihomoBridge
-import com.clashlite.android.data.model.ProxyGroup
-import com.clashlite.android.data.model.ProxyMode
-import com.clashlite.android.data.model.TrafficStats
-import com.clashlite.android.data.model.VpnState
+import com.clash.android.core.MihomoBridge
+import com.clash.android.data.model.ProxyGroup
+import com.clash.android.data.model.ProxyMode
+import com.clash.android.data.model.TrafficStats
+import com.clash.android.data.model.VpnState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

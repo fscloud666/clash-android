@@ -1,9 +1,9 @@
-package com.clashlite.android.service
+package com.clash.android.service
 
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import com.clashlite.android.data.model.VpnState
+import com.clash.android.data.model.VpnState
 
 /**
  * Notification Shade Quick Settings Tile (one-tap proxy toggle).

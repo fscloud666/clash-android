@@ -1,4 +1,4 @@
-package com.clashlite.android.service
+package com.clash.android.service
 
 import android.app.Activity
 import android.content.Intent

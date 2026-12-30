@@ -1,4 +1,4 @@
-package com.clashlite.android.ui.screens
+package com.clash.android.ui.screens
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -50,8 +50,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.clashlite.android.data.model.ProfileItem
-import com.clashlite.android.ui.FormatUtils
+import com.clash.android.data.model.ProfileItem
+import com.clash.android.ui.FormatUtils
 import kotlinx.coroutines.launch
 
 @Composable

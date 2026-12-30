@@ -1,21 +1,21 @@
-package com.clashlite.android.ui
+package com.clash.android.ui
 
 import android.app.Application
 import android.graphics.drawable.Drawable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.clashlite.android.ClashLiteApp
-import com.clashlite.android.core.MihomoBridge
-import com.clashlite.android.data.model.AppSettings
-import com.clashlite.android.data.model.InstalledAppInfo
-import com.clashlite.android.data.model.PerAppProxyMode
-import com.clashlite.android.data.model.ProfileItem
-import com.clashlite.android.data.model.ProxyGroup
-import com.clashlite.android.data.model.ProxyMode
-import com.clashlite.android.data.model.ThemeMode
-import com.clashlite.android.data.model.TrafficStats
-import com.clashlite.android.data.model.VpnState
-import com.clashlite.android.service.VpnController
+import com.clash.android.ClashApp
+import com.clash.android.core.MihomoBridge
+import com.clash.android.data.model.AppSettings
+import com.clash.android.data.model.InstalledAppInfo
+import com.clash.android.data.model.PerAppProxyMode
+import com.clash.android.data.model.ProfileItem
+import com.clash.android.data.model.ProxyGroup
+import com.clash.android.data.model.ProxyMode
+import com.clash.android.data.model.ThemeMode
+import com.clash.android.data.model.TrafficStats
+import com.clash.android.data.model.VpnState
+import com.clash.android.service.VpnController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val app = application as ClashLiteApp
+    private val app = application as ClashApp
     private val settingsRepo = app.settingsRepository
     private val profileRepo = app.profileRepository
     private val appListRepo = app.appListRepository

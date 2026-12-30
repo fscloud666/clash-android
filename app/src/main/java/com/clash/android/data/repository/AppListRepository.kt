@@ -1,10 +1,10 @@
-package com.clashlite.android.data.repository
+package com.clash.android.data.repository
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
-import com.clashlite.android.data.model.InstalledAppInfo
+import com.clash.android.data.model.InstalledAppInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 

@@ -1,4 +1,4 @@
-package com.clashlite.android.service
+package com.clash.android.service
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -12,13 +12,13 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
-import com.clashlite.android.ClashLiteApp
-import com.clashlite.android.MainActivity
-import com.clashlite.android.R
-import com.clashlite.android.core.MihomoBridge
-import com.clashlite.android.data.model.AppSettings
-import com.clashlite.android.data.model.PerAppProxyMode
-import com.clashlite.android.data.model.VpnState
+import com.clash.android.ClashApp
+import com.clash.android.MainActivity
+import com.clash.android.R
+import com.clash.android.core.MihomoBridge
+import com.clash.android.data.model.AppSettings
+import com.clash.android.data.model.PerAppProxyMode
+import com.clash.android.data.model.VpnState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,10 +32,10 @@ import java.io.File
 class ClashVpnService : VpnService() {
 
     companion object {
-        const val ACTION_START = "com.clashlite.android.action.START"
-        const val ACTION_STOP = "com.clashlite.android.action.STOP"
+        const val ACTION_START = "com.clash.android.action.START"
+        const val ACTION_STOP = "com.clash.android.action.STOP"
 
-        private const val CHANNEL_ID = "clashlite_vpn_channel"
+        private const val CHANNEL_ID = "clash_vpn_channel"
         private const val NOTIFICATION_ID = 1001
         private const val TUN_MTU = 9000
         private const val TUN_ADDRESS_V4 = "172.19.0.1"
@@ -87,7 +87,7 @@ class ClashVpnService : VpnService() {
 
         serviceScope.launch {
             try {
-                val app = application as ClashLiteApp
+                val app = application as ClashApp
                 val settings = app.settingsRepository.getSnapshot()
                 val profiles = app.profileRepository.profiles.value
                 val activeProfile = profiles.firstOrNull { it.id == settings.activeProfileId }

@@ -1,4 +1,4 @@
-module github.com/clashlite/core
+module github.com/clash/core
 
 go 1.23
 

@@ -1,4 +1,4 @@
-package com.clashlite.android.data.model
+package com.clash.android.data.model
 
 import kotlinx.serialization.Serializable
 

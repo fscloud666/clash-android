@@ -1,4 +1,4 @@
-# ClashLite (Android)
+# Clash (Android)
 
 参考 [clash.md](https://clash.md/zh/) 极简原生设计理念打造的 **Android 端精简代理客户端**，底层基于开源 **mihomo (Clash.Meta)** 内核，并内置 **Karing 风格的分应用代理**与**系统下拉快捷磁贴**。
 
@@ -21,7 +21,7 @@
 ## 目录结构
 
 ```text
-ClashLiteAndroid/
+ClashAndroid/
 ├── core/                         # Go mihomo 内核桥接层 (gomobile)
 │   ├── go.mod
 │   └── bridge.go
@@ -30,7 +30,7 @@ ClashLiteAndroid/
 ├── .github/workflows/
 │   └── build-apk.yml             # GitHub Actions 自动编译内核并打包 APK
 └── app/                          # Android Kotlin + Compose 主工程
-    └── src/main/java/com/clashlite/android/
+    └── src/main/java/com/clash/android/
         ├── core/MihomoBridge.kt  # 内核反射桥接（无 AAR 时也可正常编译 UI）
         ├── data/                 # 数据模型、DataStore 设置、订阅与已安装应用仓库
         ├── service/              # ClashVpnService (TUN + 分应用路由)、ClashTileService
@@ -42,8 +42,8 @@ ClashLiteAndroid/
 ### 方式一：GitHub Actions 自动云端打包（推荐，本机无需配置环境）
 
 1. 将本目录推送到你的 GitHub 仓库。
-2. 打开仓库的 **Actions → Build ClashLite APK → Run workflow**。
-3. 构建完成后直接在 Artifacts 中下载 `ClashLite-debug-apk` 安装到安卓手机即可。
+2. 打开仓库的 **Actions → Build Clash APK → Run workflow**。
+3. 构建完成后直接在 Artifacts 中下载 `Clash-debug-apk` 安装到安卓手机即可。
 
 ### 方式二：本机编译（Android Studio + Go）
 

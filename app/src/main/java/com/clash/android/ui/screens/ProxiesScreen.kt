@@ -1,4 +1,4 @@
-package com.clashlite.android.ui.screens
+package com.clash.android.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -45,8 +45,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.clashlite.android.data.model.ProxyGroup
-import com.clashlite.android.data.model.VpnState
+import com.clash.android.data.model.ProxyGroup
+import com.clash.android.data.model.VpnState
 
 @Composable
 fun ProxiesScreen(

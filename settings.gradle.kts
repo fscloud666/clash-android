@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ClashLite"
+rootProject.name = "Clash"
 include(":app")

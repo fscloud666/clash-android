@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-    namespace = "com.clashlite.android"
+    namespace = "com.clash.android"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.clashlite.android"
+        applicationId = "com.clash.android"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
@@ -31,7 +31,6 @@ android {
             )
         }
         debug {
-            applicationIdSuffix = ".debug"
             isMinifyEnabled = false
         }
     }

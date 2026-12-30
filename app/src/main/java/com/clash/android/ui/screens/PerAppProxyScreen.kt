@@ -1,4 +1,4 @@
-package com.clashlite.android.ui.screens
+package com.clash.android.ui.screens
 
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Image
@@ -57,10 +57,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
-import com.clashlite.android.data.model.AppSettings
-import com.clashlite.android.data.model.InstalledAppInfo
-import com.clashlite.android.data.model.PerAppProxyMode
-import com.clashlite.android.data.model.VpnState
+import com.clash.android.data.model.AppSettings
+import com.clash.android.data.model.InstalledAppInfo
+import com.clash.android.data.model.PerAppProxyMode
+import com.clash.android.data.model.VpnState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 

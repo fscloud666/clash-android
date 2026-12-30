@@ -1,11 +1,11 @@
-package com.clashlite.android.service
+package com.clash.android.service
 
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import androidx.core.content.ContextCompat
-import com.clashlite.android.ClashLiteApp
+import com.clash.android.ClashApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -24,7 +24,7 @@ class BootReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val app = context.applicationContext as? ClashLiteApp ?: return@launch
+                val app = context.applicationContext as? ClashApp ?: return@launch
                 val settings = app.settingsRepository.getSnapshot()
                 if (!settings.autoStartOnBoot) return@launch
 

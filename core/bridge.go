@@ -258,7 +258,7 @@ func injectAndroidTunConfig(rawYAML string, tunFd int32) string {
 	}
 	override := fmt.Sprintf(`
 
-# --- ClashLite Android TUN Auto-Injection ---
+# --- Clash Android TUN Auto-Injection ---
 tun:
   enable: true
   stack: system

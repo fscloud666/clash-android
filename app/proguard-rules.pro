@@ -1,5 +1,5 @@
 # Keep gomobile-generated mihomo bridge classes
--keep class com.clashlite.core.** { *; }
+-keep class com.clash.core.** { *; }
 -keep class go.** { *; }
 
 # Keep Kotlinx Serialization models
@@ -11,10 +11,10 @@
 -keepclasseswithmembers class kotlinx.serialization.json.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class com.clashlite.android.data.model.**$$serializer { *; }
--keepclassmembers class com.clashlite.android.data.model.** {
+-keep,includedescriptorclasses class com.clash.android.data.model.**$$serializer { *; }
+-keepclassmembers class com.clash.android.data.model.** {
     *** Companion;
 }
--keepclasseswithmembers class com.clashlite.android.data.model.** {
+-keepclasseswithmembers class com.clash.android.data.model.** {
     kotlinx.serialization.KSerializer serializer(...);
 }

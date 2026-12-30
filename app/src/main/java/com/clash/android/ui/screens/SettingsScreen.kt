@@ -1,4 +1,4 @@
-package com.clashlite.android.ui.screens
+package com.clash.android.ui.screens
 
 import android.content.Intent
 import android.provider.Settings
@@ -39,10 +39,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.clashlite.android.core.MihomoBridge
-import com.clashlite.android.data.model.AppSettings
-import com.clashlite.android.data.model.PerAppProxyMode
-import com.clashlite.android.data.model.ThemeMode
+import com.clash.android.core.MihomoBridge
+import com.clash.android.data.model.AppSettings
+import com.clash.android.data.model.PerAppProxyMode
+import com.clash.android.data.model.ThemeMode
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
