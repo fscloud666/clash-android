@@ -164,9 +164,10 @@ func Start(homeDir string, configPath string, tunFd int32) error {
 
 	// Close any pre-VPN connections opened during WarmUp or offline latency testing
 	// so no unprotected sockets remain pooled after TUN is established.
-	for _, conn := range statistic.DefaultManager.Snapshot().Connections {
-		_ = conn.Close()
-	}
+	statistic.DefaultManager.Range(func(c statistic.Tracker) bool {
+		_ = c.Close()
+		return true
+	})
 
 	if tunFd > 0 {
 		tunOpts := LC.Tun{
