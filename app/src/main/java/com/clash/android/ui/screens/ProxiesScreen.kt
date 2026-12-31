@@ -63,9 +63,11 @@ fun ProxiesScreen(
     proxyGroups: List<ProxyGroup>,
     previewGroups: List<ProxyGroup>,
     testingGroup: String?,
+    isTestingAll: Boolean,
     onRefresh: () -> Unit,
     onSelectProxy: (groupName: String, proxyName: String) -> Unit,
     onTestLatency: (groupName: String) -> Unit,
+    onTestAll: () -> Unit,
     onImportSingleNodes: (name: String, uriText: String) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -108,6 +110,22 @@ fun ProxiesScreen(
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (displayGroups.isNotEmpty()) {
+                    if (isTestingAll) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .padding(horizontal = 10.dp)
+                                .size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        IconButton(onClick = onTestAll) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bolt,
+                                contentDescription = "一键测速全部节点",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     IconButton(onClick = {
                         expandedGroups = if (allExpanded) emptySet()
                         else displayGroups.map { it.name }.toSet()

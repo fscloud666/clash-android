@@ -283,7 +283,7 @@ fun DashboardScreen(
                 icon = Icons.Rounded.Speed,
                 tag = "带宽",
                 title = "网络测速",
-                subtitle = "Cloudflare 测速",
+                subtitle = "Speedtest 测速",
                 onClick = onOpenSpeedTest
             )
         }

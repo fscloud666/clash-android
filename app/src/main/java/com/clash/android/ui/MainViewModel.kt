@@ -50,6 +50,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _testingGroup = MutableStateFlow<String?>(null)
     val testingGroup: StateFlow<String?> = _testingGroup.asStateFlow()
 
+    private val _isTestingAll = MutableStateFlow(false)
+    val isTestingAll: StateFlow<Boolean> = _isTestingAll.asStateFlow()
+
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
@@ -149,7 +152,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun testGroupLatency(groupName: String) {
-        if (_testingGroup.value != null) return
+        if (_testingGroup.value != null || _isTestingAll.value) return
         _testingGroup.value = groupName
         viewModelScope.launch(Dispatchers.IO) {
             val result = MihomoBridge.urlTest(groupName)
@@ -160,6 +163,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _snackbarMessage.value = result.exceptionOrNull()?.message ?: "测速失败"
             }
             _testingGroup.value = null
+        }
+    }
+
+    fun testAllNodes() {
+        if (_isTestingAll.value || _testingGroup.value != null) return
+        if (vpnState.value != VpnState.RUNNING) {
+            _snackbarMessage.value = "请先在首页启动代理后再测速"
+            return
+        }
+        _isTestingAll.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = MihomoBridge.urlTestAll()
+            if (result.isSuccess) {
+                val map = result.getOrDefault(emptyMap())
+                val okCount = map.values.count { it in 1..64999 }
+                VpnController.refreshProxies()
+                _snackbarMessage.value = "全部测速完成：$okCount / ${map.size} 个节点可用"
+            } else {
+                _snackbarMessage.value = result.exceptionOrNull()?.message ?: "全部测速失败"
+            }
+            _isTestingAll.value = false
         }
     }
 

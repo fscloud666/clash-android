@@ -17,6 +17,7 @@ import (
 	"github.com/metacubex/mihomo/adapter"
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	"github.com/metacubex/mihomo/component/dialer"
+	"github.com/metacubex/mihomo/component/profile/cachefile"
 	"github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub"
 	LC "github.com/metacubex/mihomo/listener/config"
@@ -26,7 +27,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const defaultTestURL = "http://cp.cloudflare.com/generate_204"
+// HTTPS test URL is officially recommended by mihomo for unified-delay reliability (prevents HTTP hijacking on Reality/XTLS)
+const defaultTestURL = "https://www.gstatic.com/generate_204"
 
 // SocketProtector is implemented by Android VpnService to protect outbound sockets from VPN loops.
 type SocketProtector interface {
@@ -34,17 +36,17 @@ type SocketProtector interface {
 }
 
 var (
-	mu             sync.Mutex
-	running        bool
-	coreLoaded     bool
-	loadedCfgKey   string
-	protector      SocketProtector
-	tunListener    *sing_tun.Listener
-	groupOrder     map[string]int
-	allowLanCfg    bool
-	lanPortCfg     int = 7890
-	lanUserCfg     string
-	lanPassCfg     string
+	mu           sync.Mutex
+	running      bool
+	coreLoaded   bool
+	loadedCfgKey string
+	protector    SocketProtector
+	tunListener  *sing_tun.Listener
+	groupOrder   map[string]int
+	allowLanCfg  bool
+	lanPortCfg   int = 7890
+	lanUserCfg   string
+	lanPassCfg   string
 )
 
 type ProxyGroupDTO struct {
@@ -202,9 +204,57 @@ func GetMode() string {
 	return tunnel.Mode().String()
 }
 
+func isBuiltinOrGroup(p constant.Proxy) bool {
+	switch p.Type() {
+	case constant.Direct, constant.Reject, constant.RejectDrop, constant.Pass, constant.Compatible,
+		constant.Selector, constant.URLTest, constant.Fallback, constant.LoadBalance, constant.Relay:
+		return true
+	default:
+		return false
+	}
+}
+
+// readNodeDelay safely reads the latest valid latency from extra[defaultTestURL] or general DelayHistory(),
+// resolving nested groups to their active leaf node and filtering out mihomo's 0xffff (65535) sentinel.
+func readNodeDelay(proxies map[string]constant.Proxy, name string, depth int) uint16 {
+	if depth > 4 {
+		return 0
+	}
+	node, exists := proxies[name]
+	if !exists {
+		return 0
+	}
+
+	// If this item is itself a nested proxy group, resolve its active selection's delay
+	if _, isGroup := node.Adapter().(constant.Group); isGroup {
+		rawBytes, err := json.Marshal(node)
+		if err == nil {
+			var parsed rawProxyJSON
+			if json.Unmarshal(rawBytes, &parsed) == nil && parsed.Now != "" && parsed.Now != name {
+				return readNodeDelay(proxies, parsed.Now, depth+1)
+			}
+		}
+		return 0
+	}
+
+	delay := node.LastDelayForTestUrl(defaultTestURL)
+	if delay > 0 && delay < 65535 {
+		return delay
+	}
+
+	// Fallback to general DelayHistory() (e.g. populated by subscription's own url-test URL)
+	hist := node.DelayHistory()
+	for i := len(hist) - 1; i >= 0; i-- {
+		if hist[i].Delay > 0 && hist[i].Delay < 65535 {
+			return hist[i].Delay
+		}
+	}
+	return 0
+}
+
 // GetProxiesJSON returns all proxy groups in the exact order defined in the user's YAML file.
 func GetProxiesJSON() string {
-	proxies := tunnel.Proxies()
+	proxies := tunnel.ProxiesWithProviders()
 	groups := make([]ProxyGroupDTO, 0)
 
 	for name, proxy := range proxies {
@@ -225,16 +275,7 @@ func GetProxiesJSON() string {
 
 		delays := make(map[string]uint16, len(parsed.All))
 		for _, nodeName := range parsed.All {
-			if node, exists := proxies[nodeName]; exists {
-				delay := node.LastDelayForTestUrl(defaultTestURL)
-				if delay == 0 || delay >= 65535 {
-					delay = node.LastDelayForTestUrl("")
-				}
-				if delay >= 65535 {
-					delay = 0
-				}
-				delays[nodeName] = delay
-			}
+			delays[nodeName] = readNodeDelay(proxies, nodeName, 0)
 		}
 
 		groups = append(groups, ProxyGroupDTO{
@@ -269,9 +310,9 @@ func GetProxiesJSON() string {
 	return string(data)
 }
 
-// SelectProxy changes the selected node inside a Selector proxy group.
+// SelectProxy changes the selected node inside a Selector proxy group and persists the selection.
 func SelectProxy(groupName string, proxyName string) error {
-	proxies := tunnel.Proxies()
+	proxies := tunnel.ProxiesWithProviders()
 	p, ok := proxies[groupName]
 	if !ok {
 		return fmt.Errorf("proxy group not found: %s", groupName)
@@ -287,19 +328,23 @@ func SelectProxy(groupName string, proxyName string) error {
 		return fmt.Errorf("group %s is not manually selectable", groupName)
 	}
 
-	return selector.Set(proxyName)
+	if err := selector.Set(proxyName); err != nil {
+		return err
+	}
+	cachefile.Cache().SetSelected(groupName, proxyName)
+	return nil
 }
 
-// UrlTest concurrently tests all nodes inside a group (including HY2/QUIC) and returns nodeName -> delay(ms).
+// UrlTest concurrently tests all leaf nodes inside a single group and returns nodeName -> delay(ms).
 func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) {
 	if testURL == "" {
 		testURL = defaultTestURL
 	}
 	if timeoutMs <= 0 {
-		timeoutMs = 5000
+		timeoutMs = 6000
 	}
 
-	proxies := tunnel.Proxies()
+	proxies := tunnel.ProxiesWithProviders()
 	p, ok := proxies[groupName]
 	if !ok {
 		return "{}", fmt.Errorf("proxy group not found: %s", groupName)
@@ -314,18 +359,58 @@ func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) 
 		return "{}", fmt.Errorf("not a proxy group: %s", groupName)
 	}
 
-	results := make(map[string]uint16)
-	var resMu sync.Mutex
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, 8)
-
+	targets := make([]constant.Proxy, 0, len(parsed.All))
+	seen := make(map[string]bool)
 	for _, nodeName := range parsed.All {
-		node, exists := proxies[nodeName]
-		if !exists {
+		if seen[nodeName] {
 			continue
 		}
+		node, exists := proxies[nodeName]
+		if !exists || isBuiltinOrGroup(node) {
+			continue
+		}
+		seen[nodeName] = true
+		targets = append(targets, node)
+	}
+
+	return runBatchUrlTest(targets, testURL, timeoutMs)
+}
+
+// UrlTestAll deduplicates and tests every unique leaf proxy node across all groups once,
+// so all groups refresh simultaneously without redundant handshakes.
+func UrlTestAll(testURL string, timeoutMs int32) (string, error) {
+	if testURL == "" {
+		testURL = defaultTestURL
+	}
+	if timeoutMs <= 0 {
+		timeoutMs = 6000
+	}
+
+	proxies := tunnel.ProxiesWithProviders()
+	targets := make([]constant.Proxy, 0)
+	seen := make(map[string]bool)
+
+	for name, node := range proxies {
+		if seen[name] || isBuiltinOrGroup(node) {
+			continue
+		}
+		seen[name] = true
+		targets = append(targets, node)
+	}
+
+	return runBatchUrlTest(targets, testURL, timeoutMs)
+}
+
+func runBatchUrlTest(targets []constant.Proxy, testURL string, timeoutMs int32) (string, error) {
+	results := make(map[string]uint16, len(targets))
+	var resMu sync.Mutex
+	var wg sync.WaitGroup
+	// Gentle concurrency (6) prevents mobile 5G / Reality SNI handshake congestion
+	sem := make(chan struct{}, 6)
+
+	for _, node := range targets {
 		wg.Add(1)
-		go func(name string, n constant.Proxy) {
+		go func(n constant.Proxy) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
@@ -334,12 +419,12 @@ func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) 
 			delay, err := n.URLTest(ctx, testURL, nil)
 			resMu.Lock()
 			if err != nil || delay >= 65535 {
-				results[name] = 0
+				results[n.Name()] = 0
 			} else {
-				results[name] = delay
+				results[n.Name()] = delay
 			}
 			resMu.Unlock()
-		}(nodeName, node)
+		}(node)
 	}
 	wg.Wait()
 
@@ -366,10 +451,10 @@ func DiagnoseDomainJSON(rawDomain string, timeoutMs int32) string {
 		return string(b)
 	}
 	if timeoutMs <= 0 {
-		timeoutMs = 5000
+		timeoutMs = 6000
 	}
 
-	proxies := tunnel.Proxies()
+	proxies := tunnel.ProxiesWithProviders()
 	mode := tunnel.Mode()
 
 	matchedRule := "MATCH"
@@ -401,7 +486,6 @@ func DiagnoseDomainJSON(rawDomain string, timeoutMs int32) string {
 		}
 	}
 
-	// Walk nested proxy groups to resolve the concrete final outbound node
 	finalNodeName := policyName
 	visited := make(map[string]bool)
 	for !visited[finalNodeName] {
@@ -439,14 +523,17 @@ func DiagnoseDomainJSON(rawDomain string, timeoutMs int32) string {
 	defer cancel()
 	testURL := "https://" + domain
 	delay, err := targetProxy.URLTest(ctx, testURL, nil)
-	if err != nil {
-		// Fallback to http if target domain doesn't serve HTTPS on root
+	if err != nil || delay >= 65535 {
 		ctx2, cancel2 := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
 		defer cancel2()
 		delay2, err2 := targetProxy.URLTest(ctx2, "http://"+domain, nil)
-		if err2 != nil {
+		if err2 != nil || delay2 >= 65535 {
 			res.Reachable = false
-			res.Error = err.Error()
+			if err != nil {
+				res.Error = err.Error()
+			} else {
+				res.Error = "连接超时"
+			}
 		} else {
 			res.Reachable = true
 			res.DelayMs = int(delay2)
@@ -498,7 +585,6 @@ func ensureConfigLoadedLocked(homeDir string, configPath string) error {
 	sum := sha256.Sum256(rawCfg)
 	cfgKey := fmt.Sprintf("%s|%v|%d|%s|%s", hex.EncodeToString(sum[:8]), allowLanCfg, lanPortCfg, lanUserCfg, lanPassCfg)
 
-	// Hot-Core fast path: skip hub.Parse when config & LAN settings are unchanged!
 	if coreLoaded && loadedCfgKey == cfgKey {
 		return nil
 	}
@@ -522,14 +608,13 @@ func ensureConfigLoadedLocked(homeDir string, configPath string) error {
 }
 
 // patchAndroidConfig extracts the original YAML proxy-groups order, disables YAML-side TUN,
-// ensures fast domestic bootstrap DNS, and applies Karing-style LAN sharing settings.
+// ensures fast domestic bootstrap DNS, enables unified-delay, and applies LAN sharing settings.
 func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, error) {
 	cfg := make(map[string]any)
 	if err := yaml.Unmarshal(rawYAML, &cfg); err != nil {
 		return nil, nil, fmt.Errorf("YAML 格式无效: %w", err)
 	}
 
-	// Preserve exact YAML proxy-groups order
 	orderMap := make(map[string]int)
 	if rawGroups, ok := cfg["proxy-groups"].([]any); ok {
 		for idx, item := range rawGroups {

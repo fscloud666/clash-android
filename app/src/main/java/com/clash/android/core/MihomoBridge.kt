@@ -162,17 +162,32 @@ object MihomoBridge {
 
     fun urlTest(
         groupName: String,
-        testUrl: String = "http://cp.cloudflare.com/generate_204",
-        timeoutMs: Int = 5000
+        testUrl: String = "https://www.gstatic.com/generate_204",
+        timeoutMs: Int = 6000
     ): Result<Map<String, Int>> {
         val cls = coreClass ?: return Result.success(emptyMap())
-        return runCatching {
+        return invokeCatching {
             val raw = cls.getMethod(
                 "urlTest",
                 String::class.java,
                 String::class.java,
                 Int::class.javaPrimitiveType
             ).invoke(null, groupName, testUrl, timeoutMs) as? String ?: "{}"
+            json.decodeFromString<Map<String, Int>>(raw)
+        }
+    }
+
+    fun urlTestAll(
+        testUrl: String = "https://www.gstatic.com/generate_204",
+        timeoutMs: Int = 6000
+    ): Result<Map<String, Int>> {
+        val cls = coreClass ?: return Result.success(emptyMap())
+        return invokeCatching {
+            val raw = cls.getMethod(
+                "urlTestAll",
+                String::class.java,
+                Int::class.javaPrimitiveType
+            ).invoke(null, testUrl, timeoutMs) as? String ?: "{}"
             json.decodeFromString<Map<String, Int>>(raw)
         }
     }

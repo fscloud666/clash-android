@@ -91,6 +91,7 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
     val connectedSinceMs by vm.connectedSinceMs.collectAsStateWithLifecycle()
     val lastError by vm.lastError.collectAsStateWithLifecycle()
     val testingGroup by vm.testingGroup.collectAsStateWithLifecycle()
+    val isTestingAll by vm.isTestingAll.collectAsStateWithLifecycle()
     val isBusy by vm.isBusy.collectAsStateWithLifecycle()
     val snackbarMessage by vm.snackbarMessage.collectAsStateWithLifecycle()
     val installedApps by vm.installedApps.collectAsStateWithLifecycle()
@@ -167,9 +168,11 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
                         proxyGroups = proxyGroups,
                         previewGroups = previewGroups,
                         testingGroup = testingGroup,
+                        isTestingAll = isTestingAll,
                         onRefresh = vm::refreshProxies,
                         onSelectProxy = vm::selectProxy,
                         onTestLatency = vm::testGroupLatency,
+                        onTestAll = vm::testAllNodes,
                         onImportSingleNodes = vm::importSingleNodes,
                         onShowMessage = vm::showMessage
                     )
