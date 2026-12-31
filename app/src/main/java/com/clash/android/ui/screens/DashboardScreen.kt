@@ -18,12 +18,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,12 +44,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.clash.android.core.MihomoBridge
 import com.clash.android.data.model.AppSettings
-import com.clash.android.data.model.PerAppProxyMode
 import com.clash.android.data.model.ProfileItem
 import com.clash.android.data.model.ProxyMode
 import com.clash.android.data.model.TrafficStats
@@ -69,8 +68,8 @@ fun DashboardScreen(
     lastError: String?,
     onToggleVpn: () -> Unit,
     onSelectMode: (ProxyMode) -> Unit,
-    onOpenProfiles: () -> Unit,
-    onOpenPerAppProxy: () -> Unit,
+    onOpenNetworkDiag: () -> Unit,
+    onOpenSpeedTest: () -> Unit,
     onDismissError: () -> Unit
 ) {
     val isRunning = vpnState == VpnState.RUNNING
@@ -214,11 +213,18 @@ fun DashboardScreen(
                     fontWeight = FontWeight.Medium
                 )
                 Spacer(Modifier.height(4.dp))
+                val sub = if (isRunning) {
+                    val profileName = activeProfile?.name?.let { " · $it" }.orEmpty()
+                    FormatUtils.formatDuration(elapsedMs) + profileName
+                } else {
+                    activeProfile?.name ?: "尚未选择配置文件"
+                }
                 Text(
-                    text = if (isRunning) FormatUtils.formatDuration(elapsedMs)
-                    else activeProfile?.name ?: "尚未选择配置文件",
+                    text = sub,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -259,27 +265,26 @@ fun DashboardScreen(
             )
         }
 
-        // Quick Shortcut: Active Profile
-        QuickInfoRowCard(
-            icon = Icons.Rounded.Description,
-            title = "当前配置",
-            subtitle = activeProfile?.name ?: "点击导入 Clash 订阅或 YAML 配置",
-            onClick = onOpenProfiles
-        )
-
-        // Quick Shortcut: Karing-style Per-App Proxy
-        val perAppSummary = if (!settings.perAppEnabled) {
-            "未开启（全部应用按规则代理）"
-        } else {
-            val modeText = if (settings.perAppMode == PerAppProxyMode.BYPASS) "黑名单" else "白名单"
-            "已开启 · $modeText · 已选 ${settings.selectedPackages.size} 个应用"
+        // Two Symmetrical Tool Buttons: Network Diagnostics & Cloudflare Speedtest
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            ToolActionCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Rounded.NetworkCheck,
+                title = "网络检测",
+                subtitle = "连通与分流诊断",
+                onClick = onOpenNetworkDiag
+            )
+            ToolActionCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Rounded.Speed,
+                title = "网络测速",
+                subtitle = "Cloudflare 测速",
+                onClick = onOpenSpeedTest
+            )
         }
-        QuickInfoRowCard(
-            icon = Icons.Rounded.Apps,
-            title = "分应用代理",
-            subtitle = perAppSummary,
-            onClick = onOpenPerAppProxy
-        )
     }
 }
 
@@ -289,7 +294,7 @@ private fun TrafficCard(
     title: String,
     speed: String,
     total: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector
+    icon: ImageVector
 ) {
     Card(
         modifier = modifier,
@@ -330,15 +335,15 @@ private fun TrafficCard(
 }
 
 @Composable
-private fun QuickInfoRowCard(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun ToolActionCard(
+    modifier: Modifier = Modifier,
+    icon: ImageVector,
     title: String,
     subtitle: String,
     onClick: () -> Unit
 ) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
@@ -347,20 +352,31 @@ private fun QuickInfoRowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.width(14.dp))
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = subtitle,
@@ -370,11 +386,6 @@ private fun QuickInfoRowCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }

@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/netip"
@@ -17,7 +19,6 @@ import (
 	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub"
-	"github.com/metacubex/mihomo/hub/executor"
 	LC "github.com/metacubex/mihomo/listener/config"
 	"github.com/metacubex/mihomo/listener/sing_tun"
 	"github.com/metacubex/mihomo/tunnel"
@@ -33,36 +34,18 @@ type SocketProtector interface {
 }
 
 var (
-	mu          sync.Mutex
-	running     bool
-	protector   SocketProtector
-	tunListener *sing_tun.Listener
-	groupOrder  map[string]int
-	allowLanCfg bool
-	lanPortCfg  int = 7890
-	lanUserCfg  string
-	lanPassCfg  string
+	mu             sync.Mutex
+	running        bool
+	coreLoaded     bool
+	loadedCfgKey   string
+	protector      SocketProtector
+	tunListener    *sing_tun.Listener
+	groupOrder     map[string]int
+	allowLanCfg    bool
+	lanPortCfg     int = 7890
+	lanUserCfg     string
+	lanPassCfg     string
 )
-
-// SetAllowLan configures LAN/Hotspot mixed-port sharing and optional username/password auth.
-func SetAllowLan(enabled bool) {
-	mu.Lock()
-	allowLanCfg = enabled
-	mu.Unlock()
-}
-
-// SetLanAuth configures optional mixed-port number and username/password authentication for LAN clients.
-func SetLanAuth(port int32, username string, password string) {
-	mu.Lock()
-	if port > 0 && port <= 65535 {
-		lanPortCfg = int(port)
-	} else {
-		lanPortCfg = 7890
-	}
-	lanUserCfg = strings.TrimSpace(username)
-	lanPassCfg = password
-	mu.Unlock()
-}
 
 type ProxyGroupDTO struct {
 	Name   string            `json:"name"`
@@ -77,6 +60,16 @@ type TrafficDTO struct {
 	Down      int64 `json:"down"`
 	UpTotal   int64 `json:"upTotal"`
 	DownTotal int64 `json:"downTotal"`
+}
+
+type DiagResultDTO struct {
+	Domain    string `json:"domain"`
+	Reachable bool   `json:"reachable"`
+	DelayMs   int    `json:"delayMs"`
+	Rule      string `json:"rule"`
+	Policy    string `json:"policy"`
+	Node      string `json:"node"`
+	Error     string `json:"error"`
 }
 
 type rawProxyJSON struct {
@@ -109,43 +102,47 @@ func SetSocketProtector(p SocketProtector) {
 	}
 }
 
-// Start boots the mihomo core and explicitly binds sing_tun to the Android VpnService TUN fd.
+// SetAllowLan configures LAN/Hotspot mixed-port sharing.
+func SetAllowLan(enabled bool) {
+	mu.Lock()
+	allowLanCfg = enabled
+	mu.Unlock()
+}
+
+// SetLanAuth configures mixed-port number and optional username/password authentication for LAN clients.
+func SetLanAuth(port int32, username string, password string) {
+	mu.Lock()
+	if port > 0 && port <= 65535 {
+		lanPortCfg = int(port)
+	} else {
+		lanPortCfg = 7890
+	}
+	lanUserCfg = strings.TrimSpace(username)
+	lanPassCfg = password
+	mu.Unlock()
+}
+
+// WarmUp pre-parses the active configuration in the background so tapping Connect is near-instant.
+func WarmUp(homeDir string, configPath string) error {
+	mu.Lock()
+	defer mu.Unlock()
+	return ensureConfigLoadedLocked(homeDir, configPath)
+}
+
+// Start boots or reuses the warm mihomo core and attaches sing_tun to Android's VpnService TUN fd.
 func Start(homeDir string, configPath string, tunFd int32) error {
 	mu.Lock()
 	defer mu.Unlock()
 
-	if homeDir == "" {
-		return fmt.Errorf("homeDir is empty")
-	}
-	if err := os.MkdirAll(homeDir, 0o755); err != nil {
-		return fmt.Errorf("create homeDir: %w", err)
-	}
-
-	// Clean up any previous TUN listener before restarting
 	if tunListener != nil {
 		_ = tunListener.Close()
 		tunListener = nil
 	}
 
-	constant.SetHomeDir(homeDir)
-	constant.SetConfig(configPath)
-
-	rawCfg, err := os.ReadFile(configPath)
-	if err != nil {
-		return fmt.Errorf("read config: %w", err)
+	if err := ensureConfigLoadedLocked(homeDir, configPath); err != nil {
+		return err
 	}
 
-	patchedCfg, orderMap, err := patchAndroidConfig(rawCfg)
-	if err != nil {
-		return fmt.Errorf("patch config: %w", err)
-	}
-	groupOrder = orderMap
-
-	if err := hub.Parse(patchedCfg); err != nil {
-		return fmt.Errorf("mihomo parse/start failed: %w", err)
-	}
-
-	// Explicitly attach sing_tun to Android's VpnService file descriptor so any error is surfaced immediately
 	if tunFd > 0 {
 		tunOpts := LC.Tun{
 			Enable:              true,
@@ -159,7 +156,6 @@ func Start(homeDir string, configPath string, tunFd int32) error {
 		}
 		l, err := sing_tun.New(tunOpts, tunnel.Tunnel)
 		if err != nil {
-			executor.Shutdown()
 			return fmt.Errorf("启动 Android TUN 失败: %w", err)
 		}
 		tunListener = l
@@ -169,7 +165,7 @@ func Start(homeDir string, configPath string, tunFd int32) error {
 	return nil
 }
 
-// Stop shuts down active TUN listener, connections, and mihomo listeners.
+// Stop detaches the TUN listener while keeping the parsed mihomo core warm in memory for instant re-connect.
 func Stop() error {
 	mu.Lock()
 	defer mu.Unlock()
@@ -179,17 +175,12 @@ func Stop() error {
 		tunListener = nil
 	}
 
-	if !running {
-		return nil
-	}
-
-	executor.Shutdown()
 	statistic.DefaultManager.ResetStatistic()
 	running = false
 	return nil
 }
 
-// IsRunning returns whether the mihomo core is currently active.
+// IsRunning returns whether the VPN TUN listener is currently active.
 func IsRunning() bool {
 	mu.Lock()
 	defer mu.Unlock()
@@ -296,13 +287,13 @@ func SelectProxy(groupName string, proxyName string) error {
 	return selector.Set(proxyName)
 }
 
-// UrlTest concurrently tests all nodes inside a group and returns a JSON map of nodeName -> delay(ms).
+// UrlTest concurrently tests all nodes inside a group (including HY2/QUIC) and returns nodeName -> delay(ms).
 func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) {
 	if testURL == "" {
 		testURL = defaultTestURL
 	}
 	if timeoutMs <= 0 {
-		timeoutMs = 5000
+		timeoutMs = 4000
 	}
 
 	proxies := tunnel.Proxies()
@@ -323,7 +314,6 @@ func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) 
 	results := make(map[string]uint16)
 	var resMu sync.Mutex
 	var wg sync.WaitGroup
-	// Concurrency semaphore (max 16) prevents UDP/QUIC socket exhaustion when testing many HY2 nodes
 	sem := make(chan struct{}, 16)
 
 	for _, nodeName := range parsed.All {
@@ -357,6 +347,116 @@ func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) 
 	return string(data), nil
 }
 
+// DiagnoseDomainJSON matches a domain against active mihomo rules, resolves the exact outbound node,
+// and tests real connectivity + latency through that node.
+func DiagnoseDomainJSON(rawDomain string, timeoutMs int32) string {
+	domain := strings.TrimSpace(rawDomain)
+	domain = strings.TrimPrefix(domain, "https://")
+	domain = strings.TrimPrefix(domain, "http://")
+	domain = strings.Split(domain, "/")[0]
+	domain = strings.Split(domain, ":")[0]
+
+	res := DiagResultDTO{Domain: domain}
+	if domain == "" {
+		res.Error = "请输入有效的域名"
+		b, _ := json.Marshal(res)
+		return string(b)
+	}
+	if timeoutMs <= 0 {
+		timeoutMs = 5000
+	}
+
+	proxies := tunnel.Proxies()
+	mode := tunnel.Mode()
+
+	matchedRule := "MATCH"
+	policyName := "DIRECT"
+
+	switch mode {
+	case tunnel.Direct:
+		matchedRule = "模式: 直连 (DIRECT)"
+		policyName = "DIRECT"
+	case tunnel.Global:
+		matchedRule = "模式: 全局 (GLOBAL)"
+		policyName = "GLOBAL"
+	default:
+		metadata := &constant.Metadata{
+			Host:    domain,
+			DstPort: 443,
+			NetWork: constant.TCP,
+		}
+		for _, r := range tunnel.Rules() {
+			if ok, adapterName := r.Match(metadata); ok {
+				if r.Payload() != "" {
+					matchedRule = fmt.Sprintf("%s,%s", r.RuleType().String(), r.Payload())
+				} else {
+					matchedRule = r.RuleType().String()
+				}
+				policyName = adapterName
+				break
+			}
+		}
+	}
+
+	// Walk nested proxy groups to resolve the concrete final outbound node
+	finalNodeName := policyName
+	visited := make(map[string]bool)
+	for !visited[finalNodeName] {
+		visited[finalNodeName] = true
+		p, ok := proxies[finalNodeName]
+		if !ok {
+			break
+		}
+		rawBytes, err := json.Marshal(p)
+		if err != nil {
+			break
+		}
+		var parsed rawProxyJSON
+		if err := json.Unmarshal(rawBytes, &parsed); err != nil || parsed.Now == "" {
+			break
+		}
+		finalNodeName = parsed.Now
+	}
+
+	res.Rule = matchedRule
+	res.Policy = policyName
+	res.Node = finalNodeName
+
+	targetProxy, ok := proxies[finalNodeName]
+	if !ok {
+		targetProxy = proxies[policyName]
+	}
+	if targetProxy == nil {
+		res.Error = "未找到对应出站节点"
+		b, _ := json.Marshal(res)
+		return string(b)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
+	defer cancel()
+	testURL := "https://" + domain
+	delay, err := targetProxy.URLTest(ctx, testURL, nil)
+	if err != nil {
+		// Fallback to http if target domain doesn't serve HTTPS on root
+		ctx2, cancel2 := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
+		defer cancel2()
+		delay2, err2 := targetProxy.URLTest(ctx2, "http://"+domain, nil)
+		if err2 != nil {
+			res.Reachable = false
+			res.Error = err.Error()
+		} else {
+			res.Reachable = true
+			res.DelayMs = int(delay2)
+		}
+	} else {
+		res.Reachable = true
+		res.DelayMs = int(delay)
+	}
+
+	b, _ := json.Marshal(res)
+	return string(b)
+}
+
 // GetTrafficJSON returns current upload/download speed (bytes/s) and session totals.
 func GetTrafficJSON() string {
 	up, down := statistic.DefaultManager.Now()
@@ -379,8 +479,47 @@ func CoreVersion() string {
 	return "mihomo " + constant.Version
 }
 
-// patchAndroidConfig extracts the original YAML proxy-groups order, disables YAML-side TUN
-// (since we bind sing_tun explicitly to the Android fd), and ensures fast domestic bootstrap DNS.
+func ensureConfigLoadedLocked(homeDir string, configPath string) error {
+	if homeDir == "" {
+		return fmt.Errorf("homeDir is empty")
+	}
+	if err := os.MkdirAll(homeDir, 0o755); err != nil {
+		return fmt.Errorf("create homeDir: %w", err)
+	}
+
+	rawCfg, err := os.ReadFile(configPath)
+	if err != nil {
+		return fmt.Errorf("read config: %w", err)
+	}
+
+	sum := sha256.Sum256(rawCfg)
+	cfgKey := fmt.Sprintf("%s|%v|%d|%s|%s", hex.EncodeToString(sum[:8]), allowLanCfg, lanPortCfg, lanUserCfg, lanPassCfg)
+
+	// Hot-Core fast path: skip hub.Parse when config & LAN settings are unchanged!
+	if coreLoaded && loadedCfgKey == cfgKey {
+		return nil
+	}
+
+	constant.SetHomeDir(homeDir)
+	constant.SetConfig(configPath)
+
+	patchedCfg, orderMap, err := patchAndroidConfig(rawCfg)
+	if err != nil {
+		return fmt.Errorf("patch config: %w", err)
+	}
+	groupOrder = orderMap
+
+	if err := hub.Parse(patchedCfg); err != nil {
+		return fmt.Errorf("mihomo parse/start failed: %w", err)
+	}
+
+	coreLoaded = true
+	loadedCfgKey = cfgKey
+	return nil
+}
+
+// patchAndroidConfig extracts the original YAML proxy-groups order, disables YAML-side TUN,
+// ensures fast domestic bootstrap DNS, and applies Karing-style LAN sharing settings.
 func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, error) {
 	cfg := make(map[string]any)
 	if err := yaml.Unmarshal(rawYAML, &cfg); err != nil {
@@ -399,10 +538,8 @@ func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, error) {
 		}
 	}
 
-	// Disable YAML-level tun so hub.Parse doesn't conflict with our explicit sing_tun listener
 	delete(cfg, "tun")
 
-	// Ensure DNS works reliably on Android (including China 5G/Wi-Fi where 8.8.8.8 may be unreachable directly)
 	dnsMap, _ := cfg["dns"].(map[string]any)
 	if dnsMap == nil {
 		dnsMap = make(map[string]any)
@@ -422,13 +559,9 @@ func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, error) {
 	}
 	cfg["dns"] = dnsMap
 
-	// Avoid blocking startup on external geo database downloads
 	cfg["geo-auto-update"] = false
-
-	// Keep minimal: no external controller needed
 	delete(cfg, "external-controller")
 
-	// Apply Karing-style LAN / Hotspot proxy sharing (HTTP + SOCKS5 mixed-port + optional auth)
 	if allowLanCfg {
 		cfg["allow-lan"] = true
 		cfg["bind-address"] = "*"

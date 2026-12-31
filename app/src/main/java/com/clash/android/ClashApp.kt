@@ -1,6 +1,7 @@
 package com.clash.android
 
 import android.app.Application
+import com.clash.android.core.MihomoBridge
 import com.clash.android.data.repository.AppListRepository
 import com.clash.android.data.repository.ProfileRepository
 import com.clash.android.data.repository.SettingsRepository
@@ -29,9 +30,26 @@ class ClashApp : Application() {
         profileRepository = ProfileRepository(this)
         appListRepository = AppListRepository(this)
 
-        // Pre-extract bundled Geo databases in the background so connecting VPN is instant
+        // Pre-warm GeoDBs, libgojni.so, and active YAML config in background for instant VPN connect
         appScope.launch {
             preloadGeoDatabases()
+            if (MihomoBridge.isCoreAvailable) {
+                runCatching {
+                    val settings = settingsRepository.getSnapshot()
+                    val profiles = profileRepository.profiles.value
+                    val active = profiles.firstOrNull { it.id == settings.activeProfileId }
+                        ?: profiles.firstOrNull()
+                    if (active != null) {
+                        val cfgFile = profileRepository.getConfigFile(active)
+                        if (cfgFile.exists()) {
+                            MihomoBridge.setAllowLan(settings.allowLan)
+                            MihomoBridge.setLanAuth(settings.lanPort, settings.lanUsername, settings.lanPassword)
+                            val homeDir = File(filesDir, "mihomo").apply { mkdirs() }.absolutePath
+                            MihomoBridge.warmUp(homeDir, cfgFile.absolutePath)
+                        }
+                    }
+                }
+            }
         }
     }
 

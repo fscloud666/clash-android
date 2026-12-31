@@ -60,27 +60,53 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Build APK
+      - name: Build & Sign Official Release APK (v1.0)
         run: |
-          gradle assembleDebug
+          gradle assembleRelease
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Clash.apk
+          keytool -genkeypair -v \
+            -keystore release.jks \
+            -alias clash \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass clash123456 -keypass clash123456 \
+            -dname "CN=Clash, OU=Android, O=Clash, L=CN, ST=CN, C=CN"
+          "${ANDROID_HOME}/build-tools/35.0.0/zipalign" -p -f 4 \
+            app/build/outputs/apk/release/app-release-unsigned.apk \
+            dist/Clash-aligned.apk
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" sign \
+            --ks release.jks \
+            --ks-key-alias clash \
+            --ks-pass pass:clash123456 \
+            --key-pass pass:clash123456 \
+            --out dist/Clash-v1.0.apk \
+            dist/Clash-aligned.apk
+          rm -f dist/Clash-aligned.apk
 
-      - name: Upload APK Artifact
+      - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Clash-apk
-          path: dist/Clash.apk
+          name: Clash-v1.0-apk
+          path: dist/Clash-v1.0.apk
 
-      - name: Publish to GitHub Releases
+      - name: Publish Official v1.0 Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: Clash Android (Latest Build)
+          tag_name: v1.0
+          name: Clash v1.0
           body: |
-            自动构建的 Clash Android 测试版安装包（内置 mihomo 内核、Karing 风格分应用代理、快捷磁贴与始终开启 VPN）。
+            一款轻量、干净的 Android 规则代理客户端，无广告、无多余追踪组件，专注把日常代理与分流体验做好。
 
-            直接下载下方 **`Clash.apk`** 即可在安卓手机安装。
-          prerelease: true
+            ### 工作原理简述
+            通过 Android 系统 `VpnService` 建立虚拟 TUN 网卡拦截本机流量，借助用户态 `gVisor` 协议栈将数据包交给内嵌的 `mihomo` 核心进行规则分流与多协议转发；出站连接通过 `VpnService.protect` 绕过隧道避免回环，并配合本地 `fake-ip` DNS 机制和内置离线地理库（Country / ASN / GeoIP / GeoSite）完成快速解析与分流。
+
+            ### v1.0 主要功能
+            - **极速热启动**：应用打开时自动预热内核与当前配置，开关切换无需重复冷加载。
+            - **策略组与测速**：按 YAML 原顺序纵向折叠展示策略组，支持全隧道 HTTP 204 延迟测试（兼容 HY2 / Hysteria2、VLESS、VMess、SS、Trojan、TUIC 等协议）与单节点链接直接导入。
+            - **网络检测与测速**：首页内置域名连通性与分流命中诊断，以及基于 Cloudflare 的下载/上传带宽与延迟测速。
+            - **分应用代理**：支持黑白名单模式、隐藏系统应用、实时搜索、已选置顶与批量选择。
+            - **网络共享与后台体验**：支持局域网混合代理端口及账号密码鉴权、系统下拉快捷磁贴、系统级始终开启 VPN、开机自启与静默隐藏通知栏。
+
+            直接下载下方 **`Clash-v1.0.apk`** 即可安装使用（如之前装过测试版，建议先卸载旧测试版再安装正式版）。
+          prerelease: false
           make_latest: true
-          files: dist/Clash.apk
+          files: dist/Clash-v1.0.apk

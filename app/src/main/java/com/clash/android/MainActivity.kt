@@ -31,11 +31,15 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.clash.android.ui.MainViewModel
+import com.clash.android.ui.screens.AlwaysOnSettingsScreen
 import com.clash.android.ui.screens.DashboardScreen
+import com.clash.android.ui.screens.NetworkDiagScreen
+import com.clash.android.ui.screens.NetworkShareScreen
 import com.clash.android.ui.screens.PerAppProxyScreen
 import com.clash.android.ui.screens.ProfilesScreen
 import com.clash.android.ui.screens.ProxiesScreen
 import com.clash.android.ui.screens.SettingsScreen
+import com.clash.android.ui.screens.SpeedTestScreen
 import com.clash.android.ui.theme.ClashTheme
 
 private enum class TopTab(val route: String, val label: String, val icon: ImageVector) {
@@ -46,6 +50,12 @@ private enum class TopTab(val route: String, val label: String, val icon: ImageV
 }
 
 private const val ROUTE_PER_APP_PROXY = "per_app_proxy"
+private const val ROUTE_NETWORK_SHARE = "network_share"
+private const val ROUTE_ALWAYS_ON = "always_on"
+private const val ROUTE_NETWORK_DIAG = "network_diag"
+private const val ROUTE_SPEED_TEST = "speed_test"
+
+private val TOP_ROUTES = TopTab.entries.map { it.route }.toSet()
 
 class MainActivity : ComponentActivity() {
 
@@ -74,6 +84,8 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
     val snackbarMessage by vm.snackbarMessage.collectAsStateWithLifecycle()
     val installedApps by vm.installedApps.collectAsStateWithLifecycle()
     val isLoadingApps by vm.isLoadingApps.collectAsStateWithLifecycle()
+    val diagResult by vm.diagResult.collectAsStateWithLifecycle()
+    val isDiagnosing by vm.isDiagnosing.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val navController = rememberNavController()
@@ -95,7 +107,7 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
-                if (currentRoute != ROUTE_PER_APP_PROXY) {
+                if (currentRoute == null || currentRoute in TOP_ROUTES) {
                     NavigationBar {
                         TopTab.entries.forEach { tab ->
                             NavigationBarItem(
@@ -132,8 +144,8 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
                         lastError = lastError,
                         onToggleVpn = vm::toggleVpn,
                         onSelectMode = vm::setProxyMode,
-                        onOpenProfiles = { navController.navigate(TopTab.PROFILES.route) },
-                        onOpenPerAppProxy = { navController.navigate(ROUTE_PER_APP_PROXY) },
+                        onOpenNetworkDiag = { navController.navigate(ROUTE_NETWORK_DIAG) },
+                        onOpenSpeedTest = { navController.navigate(ROUTE_SPEED_TEST) },
                         onDismissError = vm::clearError
                     )
                 }
@@ -171,13 +183,11 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
                     SettingsScreen(
                         settings = settings,
                         onOpenPerAppProxy = { navController.navigate(ROUTE_PER_APP_PROXY) },
+                        onOpenNetworkShare = { navController.navigate(ROUTE_NETWORK_SHARE) },
+                        onOpenAlwaysOn = { navController.navigate(ROUTE_ALWAYS_ON) },
                         onThemeChange = vm::setThemeMode,
                         onBypassPrivateChange = vm::setBypassPrivateNetworks,
-                        onIpv6Change = vm::setIpv6Enabled,
-                        onAutoStartOnBootChange = vm::setAutoStartOnBoot,
-                        onAllowLanChange = vm::setAllowLan,
-                        onLanAuthChange = vm::setLanAuth,
-                        onShowMessage = vm::showMessage
+                        onIpv6Change = vm::setIpv6Enabled
                     )
                 }
 
@@ -195,6 +205,40 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
                         onHideSystemChange = vm::setHideSystemApps,
                         onTogglePackage = vm::togglePackageSelection,
                         onBatchSetPackages = vm::setSelectedPackages
+                    )
+                }
+
+                composable(ROUTE_NETWORK_SHARE) {
+                    NetworkShareScreen(
+                        settings = settings,
+                        onAllowLanChange = vm::setAllowLan,
+                        onLanAuthChange = vm::setLanAuth,
+                        onShowMessage = vm::showMessage,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(ROUTE_ALWAYS_ON) {
+                    AlwaysOnSettingsScreen(
+                        settings = settings,
+                        onAutoStartOnBootChange = vm::setAutoStartOnBoot,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(ROUTE_NETWORK_DIAG) {
+                    NetworkDiagScreen(
+                        vpnState = vpnState,
+                        diagResult = diagResult,
+                        isDiagnosing = isDiagnosing,
+                        onDiagnose = vm::diagnoseDomain,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(ROUTE_SPEED_TEST) {
+                    SpeedTestScreen(
+                        onBack = { navController.popBackStack() }
                     )
                 }
             }

@@ -18,3 +18,8 @@
 -keepclasseswithmembers class com.clash.android.data.model.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# Prevent R8 warnings from optional OkHttp/Okio annotations
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn javax.annotation.**

@@ -1,58 +1,23 @@
 # Clash (Android)
 
-参考 [clash.md](https://clash.md/zh/) 极简原生设计理念打造的 **Android 端精简代理客户端**，底层基于开源 **mihomo (Clash.Meta)** 内核，并内置 **Karing 风格的分应用代理**与**系统下拉快捷磁贴**。
+一款轻量、干净的 Android 原生规则代理客户端，基于 Kotlin + Jetpack Compose 构建，内嵌开源 `mihomo` 核心。没有广告、没有第三方统计追踪，所有配置仅保存在本机。
 
-## 核心特性
+## 工作原理
 
-- **极简原生界面（Kotlin + Jetpack Compose + Material 3）**：无广告、无第三方统计追踪，支持深浅色主题与跟随系统。
-- **mihomo 全协议支持**：通过 Go + `gomobile` 桥接 `mihomo` 内核，兼容标准 Clash / Mihomo YAML 配置（SS / VMess / VLESS / Trojan / Hysteria2 / TUIC / WireGuard 等）。
-- **首页仪表盘**：一键启停、连接时长、实时上下行速率与总流量、规则 / 全局 / 直连模式切换。
-- **代理节点管理**：分组查看、一键并发测速、按延迟排序、点击切换节点。
-- **配置订阅管理**：支持 URL 订阅导入与一键更新（自动解析 `Subscription-Userinfo` 剩余流量和到期时间）、本地 YAML 导入、内置轻量 YAML 编辑器。
-- **Karing 风格分应用代理**：
-  - 读取本机已安装应用（含图标、应用名、包名）
-  - **黑名单模式（绕过选中应用）** / **白名单模式（仅代理选中应用）**
-  - **隐藏系统应用**开关、**仅看已选**筛选、实时搜索、已选应用自动置顶
-  - 支持对当前筛选列表一键 **全选 / 反选 / 清空**
-  - 自动排除自身包名，避免 VPN 回环
-- **系统下拉快捷磁贴（Quick Settings Tile）**：对应 iOS 控制中心开关，下拉通知栏即可一键启停。
-- **始终开启（Always-On VPN）与开机自启**：声明 `android.net.VpnService.SUPPORTS_ALWAYS_ON`，支持系统级「始终开启的 VPN」自动拉起，并提供一键跳转入口及开机自动连接开关。
+1. **流量接管**：应用通过 Android 系统 `VpnService` 建立本地虚拟 TUN 网卡，并按分应用代理黑白名单决定哪些应用进入隧道。
+2. **协议栈与分流**：将 TUN 文件描述符交给内嵌的 `mihomo` 核心（采用用户态 `gVisor` 协议栈），结合内置的离线地理数据库（Country / ASN / GeoIP / GeoSite）与 `fake-ip` DNS 完成规则匹配与多协议出站转发。
+3. **防回环机制**：核心发起的出站 socket 统一通过 `VpnService.protect(fd)` 标记直出物理网卡，避免代理流量死循环。
+4. **内核热保活**：应用启动时后台预热内核与当前配置，断开连接时仅关闭 TUN 通道而不销毁已解析的规则树，实现快速开关切换。
 
-## 目录结构
+## 主要功能
 
-```text
-ClashAndroid/
-├── core/                         # Go mihomo 内核桥接层 (gomobile)
-│   ├── go.mod
-│   └── bridge.go
-├── scripts/
-│   └── build-core.sh             # 一键编译 app/libs/clash-core.aar
-├── .github/workflows/
-│   └── build-apk.yml             # GitHub Actions 自动编译内核并打包 APK
-└── app/                          # Android Kotlin + Compose 主工程
-    └── src/main/java/com/clash/android/
-        ├── core/MihomoBridge.kt  # 内核反射桥接（无 AAR 时也可正常编译 UI）
-        ├── data/                 # 数据模型、DataStore 设置、订阅与已安装应用仓库
-        ├── service/              # ClashVpnService (TUN + 分应用路由)、ClashTileService
-        └── ui/                   # Dashboard / Proxies / Profiles / Settings / PerAppProxy
-```
+- **多协议与订阅兼容**：支持 Clash / Mihomo YAML 订阅、Base64 订阅自动转换、本地 YAML 导入编辑，以及单/多行节点链接（`vmess` / `vless` / `ss` / `trojan` / `hysteria2`）直接导入。
+- **纵向策略组与全协议测速**：严格按照配置文件顺序纵向折叠展示策略组，支持并发 HTTP 204 隧道测速（完整兼容 Hysteria2 / QUIC 节点）与按延迟排序。
+- **内置网络工具**：提供域名连通性与分流规则诊断（查看命中规则与实际出站节点），以及 Cloudflare 实时下载/上传带宽与延迟测速。
+- **分应用代理**：支持黑名单/白名单模式、隐藏系统应用、仅看已选、实时搜索和批量操作。
+- **局域网共享与系统集成**：支持查看本机网络接口、开启混合代理端口及用户名/密码鉴权；支持下拉通知栏快捷磁贴、始终开启的 VPN、开机自启与隐藏常驻通知。
 
-## 构建方式
+## 构建说明
 
-### 方式一：GitHub Actions 自动云端打包（推荐，本机无需配置环境）
-
-1. 将本目录推送到你的 GitHub 仓库。
-2. 打开仓库的 **Actions → Build Clash APK → Run workflow**。
-3. 构建完成后直接在 Artifacts 中下载 `Clash-debug-apk` 安装到安卓手机即可。
-
-### 方式二：本机编译（Android Studio + Go）
-
-1. 安装 **Android Studio**（带 Android SDK 35 与 NDK）和 **Go 1.23+**。
-2. 设置 `ANDROID_HOME` 环境变量后，先编译 `mihomo` 内核 AAR：
-   ```bash
-   chmod +x scripts/build-core.sh
-   ./scripts/build-core.sh
-   ```
-3. 用 Android Studio 打开项目根目录，等待 Gradle Sync 完成后点击 **Run** 或执行 `gradle assembleDebug`。
-
-> 注：即使尚未执行 `build-core.sh`，Android Studio 也能直接编译运行并预览完整 UI 和分应用代理交互；打包 `app/libs/clash-core.aar` 后即自动启用完整 `mihomo` 代理内核。
+- **云端自动打包**：推送代码到 GitHub 后，Actions 会自动编译 `mihomo` 安卓核心、内置地理数据库并签名发布到 **Releases**。
+- **本地构建**：需安装 Go 1.24+ 与 Android Studio（SDK 35 + NDK），先运行 `./scripts/build-core.sh` 生成 `app/libs/clash-core.aar`，再用 Android Studio 打开构建即可。

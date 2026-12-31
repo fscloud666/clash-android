@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.clash.android.ClashApp
 import com.clash.android.core.MihomoBridge
 import com.clash.android.data.model.AppSettings
+import com.clash.android.data.model.DiagResult
 import com.clash.android.data.model.InstalledAppInfo
 import com.clash.android.data.model.PerAppProxyMode
 import com.clash.android.data.model.ProfileItem
@@ -60,6 +61,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isLoadingApps = MutableStateFlow(false)
     val isLoadingApps: StateFlow<Boolean> = _isLoadingApps.asStateFlow()
+
+    private val _diagResult = MutableStateFlow<DiagResult?>(null)
+    val diagResult: StateFlow<DiagResult?> = _diagResult.asStateFlow()
+
+    private val _isDiagnosing = MutableStateFlow(false)
+    val isDiagnosing: StateFlow<Boolean> = _isDiagnosing.asStateFlow()
+
+    fun diagnoseDomain(domain: String) {
+        if (_isDiagnosing.value) return
+        if (vpnState.value != VpnState.RUNNING) {
+            _snackbarMessage.value = "请先启动代理后再进行网络检测"
+            return
+        }
+        _isDiagnosing.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            _diagResult.value = MihomoBridge.diagnoseDomain(domain)
+            _isDiagnosing.value = false
+        }
+    }
 
     fun showMessage(msg: String) {
         _snackbarMessage.value = msg

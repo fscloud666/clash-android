@@ -62,6 +62,17 @@ data class TrafficStats(
     val downTotal: Long = 0L
 )
 
+@Serializable
+data class DiagResult(
+    val domain: String = "",
+    val reachable: Boolean = false,
+    val delayMs: Int = 0,
+    val rule: String = "",
+    val policy: String = "",
+    val node: String = "",
+    val error: String = ""
+)
+
 data class InstalledAppInfo(
     val packageName: String,
     val appName: String,

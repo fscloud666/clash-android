@@ -1,5 +1,6 @@
 package com.clash.android.core
 
+import com.clash.android.data.model.DiagResult
 import com.clash.android.data.model.ProxyGroup
 import com.clash.android.data.model.TrafficStats
 import kotlinx.serialization.json.Json
@@ -85,6 +86,27 @@ object MihomoBridge {
             ).invoke(null, port, username, password)
             Unit
         }
+    }
+
+    fun warmUp(homeDir: String, configPath: String): Result<Unit> {
+        val cls = coreClass ?: return Result.success(Unit)
+        return invokeCatching {
+            cls.getMethod("warmUp", String::class.java, String::class.java)
+                .invoke(null, homeDir, configPath)
+            Unit
+        }
+    }
+
+    fun diagnoseDomain(domain: String, timeoutMs: Int = 5000): DiagResult {
+        val cls = coreClass ?: return DiagResult(domain = domain, error = "内核未就绪")
+        return runCatching {
+            val raw = cls.getMethod(
+                "diagnoseDomainJSON",
+                String::class.java,
+                Int::class.javaPrimitiveType
+            ).invoke(null, domain, timeoutMs) as? String ?: return DiagResult(domain = domain, error = "检测无返回")
+            json.decodeFromString<DiagResult>(raw)
+        }.getOrElse { DiagResult(domain = domain, error = it.message ?: "检测失败") }
     }
 
     fun start(homeDir: String, configPath: String, tunFd: Int): Result<Unit> {
