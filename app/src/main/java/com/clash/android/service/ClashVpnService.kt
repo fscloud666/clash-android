@@ -53,6 +53,7 @@ class ClashVpnService : VpnService() {
     private var startJob: Job? = null
     private var statsJob: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val availableNetworks = mutableSetOf<Network>()
     @Volatile
     private var lastUnderlyingNetwork: Network? = null
 
@@ -218,6 +219,37 @@ class ClashVpnService : VpnService() {
         }
     }
 
+    private fun pickBestNetwork(cm: ConnectivityManager): Network? {
+        synchronized(availableNetworks) {
+            if (availableNetworks.isEmpty()) return null
+            return availableNetworks.maxByOrNull { net ->
+                val caps = cm.getNetworkCapabilities(net)
+                when {
+                    caps == null -> 0
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 30
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 20
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 10
+                    else -> 5
+                } + if (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true) 1 else 0
+            }
+        }
+    }
+
+    private fun updateUnderlyingNetwork(cm: ConnectivityManager) {
+        val best = pickBestNetwork(cm)
+        val prev = lastUnderlyingNetwork
+        if (best == prev) return
+        lastUnderlyingNetwork = best
+        runCatching {
+            setUnderlyingNetworks(if (best != null) arrayOf(best) else null)
+        }
+        if (prev != null && best != null) {
+            serviceScope.launch {
+                MihomoBridge.notifyNetworkChanged()
+            }
+        }
+    }
+
     private fun registerNetworkCallback() {
         unregisterNetworkCallback()
         val cm = getSystemService(ConnectivityManager::class.java) ?: return
@@ -227,21 +259,18 @@ class ClashVpnService : VpnService() {
             .build()
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                runCatching { setUnderlyingNetworks(arrayOf(network)) }
-                val prev = lastUnderlyingNetwork
-                lastUnderlyingNetwork = network
-                if (prev != null && prev != network) {
-                    serviceScope.launch {
-                        MihomoBridge.notifyNetworkChanged()
-                    }
-                }
+                synchronized(availableNetworks) { availableNetworks.add(network) }
+                updateUnderlyingNetwork(cm)
             }
 
             override fun onLost(network: Network) {
-                if (lastUnderlyingNetwork == network) {
-                    lastUnderlyingNetwork = null
-                    runCatching { setUnderlyingNetworks(null) }
-                }
+                synchronized(availableNetworks) { availableNetworks.remove(network) }
+                updateUnderlyingNetwork(cm)
+            }
+
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                synchronized(availableNetworks) { availableNetworks.add(network) }
+                updateUnderlyingNetwork(cm)
             }
         }
         networkCallback = cb
@@ -251,6 +280,7 @@ class ClashVpnService : VpnService() {
     private fun unregisterNetworkCallback() {
         val cb = networkCallback ?: return
         networkCallback = null
+        synchronized(availableNetworks) { availableNetworks.clear() }
         lastUnderlyingNetwork = null
         val cm = getSystemService(ConnectivityManager::class.java) ?: return
         runCatching { cm.unregisterNetworkCallback(cb) }
