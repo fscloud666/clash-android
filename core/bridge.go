@@ -38,7 +38,15 @@ var (
 	protector   SocketProtector
 	tunListener *sing_tun.Listener
 	groupOrder  map[string]int
+	allowLanCfg bool
 )
+
+// SetAllowLan configures whether mihomo exposes mixed-port 7890 on LAN interfaces.
+func SetAllowLan(enabled bool) {
+	mu.Lock()
+	allowLanCfg = enabled
+	mu.Unlock()
+}
 
 type ProxyGroupDTO struct {
 	Name   string            `json:"name"`
@@ -399,6 +407,17 @@ func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, error) {
 
 	// Keep minimal: no external controller needed
 	delete(cfg, "external-controller")
+
+	// Apply LAN / Hotspot proxy sharing setting (HTTP + SOCKS5 on port 7890)
+	if allowLanCfg {
+		cfg["allow-lan"] = true
+		cfg["bind-address"] = "*"
+		if _, ok := cfg["mixed-port"]; !ok {
+			cfg["mixed-port"] = 7890
+		}
+	} else {
+		cfg["allow-lan"] = false
+	}
 
 	out, err := yaml.Marshal(cfg)
 	if err != nil {

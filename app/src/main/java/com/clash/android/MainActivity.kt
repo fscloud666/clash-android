@@ -195,7 +195,9 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
                         onThemeChange = vm::setThemeMode,
                         onBypassPrivateChange = vm::setBypassPrivateNetworks,
                         onIpv6Change = vm::setIpv6Enabled,
-                        onAutoStartOnBootChange = vm::setAutoStartOnBoot
+                        onAutoStartOnBootChange = vm::setAutoStartOnBoot,
+                        onAllowLanChange = vm::setAllowLan,
+                        onRootGatewayShareChange = vm::setRootGatewayShare
                     )
                 }
 

@@ -30,6 +30,8 @@ class SettingsRepository(private val context: Context) {
         val IPV6_ENABLED = booleanPreferencesKey("ipv6_enabled")
         val BYPASS_PRIVATE = booleanPreferencesKey("bypass_private")
         val AUTO_START_ON_BOOT = booleanPreferencesKey("auto_start_on_boot")
+        val ALLOW_LAN = booleanPreferencesKey("allow_lan")
+        val ROOT_GATEWAY_SHARE = booleanPreferencesKey("root_gateway_share")
         val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
     }
 
@@ -50,6 +52,8 @@ class SettingsRepository(private val context: Context) {
             ipv6Enabled = prefs[Keys.IPV6_ENABLED] ?: false,
             bypassPrivateNetworks = prefs[Keys.BYPASS_PRIVATE] ?: true,
             autoStartOnBoot = prefs[Keys.AUTO_START_ON_BOOT] ?: false,
+            allowLan = prefs[Keys.ALLOW_LAN] ?: false,
+            rootGatewayShare = prefs[Keys.ROOT_GATEWAY_SHARE] ?: false,
             activeProfileId = prefs[Keys.ACTIVE_PROFILE_ID]
         )
     }
@@ -100,6 +104,14 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAutoStartOnBoot(enabled: Boolean) {
         context.settingsDataStore.edit { it[Keys.AUTO_START_ON_BOOT] = enabled }
+    }
+
+    suspend fun setAllowLan(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.ALLOW_LAN] = enabled }
+    }
+
+    suspend fun setRootGatewayShare(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.ROOT_GATEWAY_SHARE] = enabled }
     }
 
     suspend fun setActiveProfileId(id: String?) {

@@ -78,5 +78,7 @@ data class AppSettings(
     val ipv6Enabled: Boolean = false,
     val bypassPrivateNetworks: Boolean = true,
     val autoStartOnBoot: Boolean = false,
+    val allowLan: Boolean = false,
+    val rootGatewayShare: Boolean = false,
     val activeProfileId: String? = null
 )

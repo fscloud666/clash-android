@@ -104,8 +104,9 @@ class ClashVpnService : VpnService() {
                     return@launch
                 }
 
-                // 1. Register VpnService.protect(fd) hook so mihomo outbound sockets bypass TUN cleanly
+                // 1. Register VpnService.protect(fd) hook and LAN sharing flag
                 MihomoBridge.setSocketProtector { fd -> protect(fd) }
+                MihomoBridge.setAllowLan(settings.allowLan || settings.rootGatewayShare)
 
                 // 2. Build TUN interface with Karing-style Per-App Proxy rules
                 val tun = buildTunInterface(settings)
@@ -130,6 +131,14 @@ class ClashVpnService : VpnService() {
                 VpnController.updateProxyGroups(MihomoBridge.getProxies())
                 requestTileUpdate()
                 updateNotification("已连接 · ${activeProfile.name} (${settings.proxyMode.label})")
+
+                // 4. Enable Root transparent hotspot & Wi-Fi gateway sharing if toggled on
+                if (settings.rootGatewayShare) {
+                    val shareRes = RootShareManager.enableRootGatewayShare()
+                    if (shareRes.isFailure) {
+                        VpnController.reportError("Root 网络共享开启失败：${shareRes.exceptionOrNull()?.message}")
+                    }
+                }
 
                 startTrafficPolling()
             } catch (e: Exception) {
@@ -228,6 +237,9 @@ class ClashVpnService : VpnService() {
             VpnController.updateState(VpnState.STOPPING)
         }
 
+        runCatching {
+            serviceScope.launch { RootShareManager.disableRootGatewayShare() }
+        }
         runCatching { MihomoBridge.stop() }
         runCatching { MihomoBridge.setSocketProtector(null) }
         runCatching { tunInterface?.close() }

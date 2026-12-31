@@ -66,6 +66,14 @@ object MihomoBridge {
         }
     }
 
+    fun setAllowLan(enabled: Boolean): Result<Unit> {
+        val cls = coreClass ?: return Result.success(Unit)
+        return invokeCatching {
+            cls.getMethod("setAllowLan", Boolean::class.javaPrimitiveType).invoke(null, enabled)
+            Unit
+        }
+    }
+
     fun start(homeDir: String, configPath: String, tunFd: Int): Result<Unit> {
         val cls = coreClass ?: return Result.failure(
             IllegalStateException("mihomo 内核未打包（app/libs/clash-core.aar 缺失），请先执行 scripts/build-core.sh")
