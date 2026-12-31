@@ -8,36 +8,36 @@
         android:fillColor="#FFFFFF"
         android:pathData="M0,0h108v108h-108z" />
 
-    <!-- Refined, sleek smaller Clash blue sitting cat (~48% safe-zone height with generous white breathing room) -->
+    <!-- Balanced Clash blue sitting cat (+12% larger, ~58% safe-zone height) with smooth vector curves -->
     <path
         android:fillColor="#1677FF"
-        android:pathData="M45.8,35.8 L51.1,42.3 Q55.2,41.5 59.3,42.3 L64.6,35.8 Q65.4,35.0 65.8,36.2 L69.4,69.5 Q69.6,71.8 67.3,71.8 L43.1,71.8 Q40.8,71.8 41.0,69.5 L44.6,36.2 Q45.0,35.0 45.8,35.8 Z" />
+        android:pathData="M44.5,33.5 C44.9,32.5 45.7,32.5 46.3,33.3 L51.6,40.4 C54.1,39.8 56.9,39.8 59.4,40.4 L64.7,33.3 C65.3,32.5 66.1,32.5 66.5,33.5 L71.2,71.4 C71.5,73.4 70.1,74.8 68.1,74.8 L42.9,74.8 C40.9,74.8 39.5,73.4 39.8,71.4 Z" />
 
-    <!-- Graceful curved tail on bottom-left -->
+    <!-- Smooth curved tail on bottom-left -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#1677FF"
-        android:strokeWidth="3.0"
+        android:strokeWidth="3.4"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M42.2,69.8 C36.6,69.8 33.8,66.6 34.3,62.6 C34.6,60.4 35.8,59.3 37.1,59.3" />
+        android:pathData="M41.2,72.6 C34.8,72.6 31.6,68.9 32.2,64.4 C32.6,61.8 34.0,60.5 35.5,60.5" />
 
     <!-- Left white eye -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M49.4,49.8 A1.9,1.9 0 1,0 49.4,53.6 A1.9,1.9 0 1,0 49.4,49.8 Z" />
+        android:pathData="M48.8,49.2 A2.15,2.15 0 1,0 48.8,53.5 A2.15,2.15 0 1,0 48.8,49.2 Z" />
 
     <!-- Right white eye -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M61.0,49.8 A1.9,1.9 0 1,0 61.0,53.6 A1.9,1.9 0 1,0 61.0,49.8 Z" />
+        android:pathData="M62.2,49.2 A2.15,2.15 0 1,0 62.2,53.5 A2.15,2.15 0 1,0 62.2,49.2 Z" />
 
-    <!-- Tiny white inverted-V mouth -->
+    <!-- Crisp white inverted-V mouth -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.4"
+        android:strokeWidth="1.6"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M53.5,57.4 L55.2,55.6 L56.9,57.4" />
+        android:pathData="M53.5,58.0 L55.5,55.9 L57.5,58.0" />
 </vector>

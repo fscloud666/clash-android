@@ -346,6 +346,10 @@ func patchAndroidConfig(rawYAML []byte, tunFd int32) ([]byte, error) {
 	// Avoid blocking startup on external geo database downloads
 	cfg["geo-auto-update"] = false
 
+	// Enable local-only external controller (127.0.0.1:9090) for Web Rule/Policy Panel (MetaCubeXD / Yacd)
+	cfg["external-controller"] = "127.0.0.1:9090"
+	cfg["secret"] = ""
+
 	if tunFd > 0 {
 		cfg["tun"] = map[string]any{
 			"enable":                true,

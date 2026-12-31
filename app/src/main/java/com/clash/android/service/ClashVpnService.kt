@@ -199,11 +199,14 @@ class ClashVpnService : VpnService() {
     }
 
     private fun ensureGeoDatabase(homeDir: File) {
-        val target = File(homeDir, "Country.mmdb")
-        if (target.exists() && target.length() > 1024L) return
-        runCatching {
-            assets.open("Country.mmdb").use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
+        val geoFiles = listOf("Country.mmdb", "ASN.mmdb", "geoip.dat", "geosite.dat")
+        for (name in geoFiles) {
+            val target = File(homeDir, name)
+            if (target.exists() && target.length() > 1024L) continue
+            runCatching {
+                assets.open(name).use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                }
             }
         }
     }

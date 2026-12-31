@@ -60,6 +60,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isLoadingApps = MutableStateFlow(false)
     val isLoadingApps: StateFlow<Boolean> = _isLoadingApps.asStateFlow()
 
+    fun showMessage(msg: String) {
+        _snackbarMessage.value = msg
+    }
+
     fun consumeSnackbar() {
         _snackbarMessage.value = null
     }

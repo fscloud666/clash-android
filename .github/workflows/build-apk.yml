@@ -43,11 +43,17 @@ jobs:
           chmod +x scripts/build-core.sh
           ./scripts/build-core.sh
 
-      - name: Bundle Country.mmdb into Android assets
+      - name: Bundle Geo databases (Country, ASN, GeoIP, GeoSite) into Android assets
         run: |
           mkdir -p app/src/main/assets
           curl -fsSL -o app/src/main/assets/Country.mmdb \
             https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/country-lite.mmdb
+          curl -fsSL -o app/src/main/assets/ASN.mmdb \
+            https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/GeoLite2-ASN.mmdb
+          curl -fsSL -o app/src/main/assets/geoip.dat \
+            https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/geoip-lite.dat
+          curl -fsSL -o app/src/main/assets/geosite.dat \
+            https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/geosite.dat
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4

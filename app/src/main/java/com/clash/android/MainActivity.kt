@@ -155,7 +155,8 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
                         onSelectMode = vm::setProxyMode,
                         onOpenProfiles = { navController.navigate(TopTab.PROFILES.route) },
                         onOpenPerAppProxy = { navController.navigate(ROUTE_PER_APP_PROXY) },
-                        onDismissError = vm::clearError
+                        onDismissError = vm::clearError,
+                        onShowMessage = vm::showMessage
                     )
                 }
 
@@ -168,7 +169,8 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
                         onRefresh = vm::refreshProxies,
                         onSelectProxy = vm::selectProxy,
                         onTestLatency = vm::testGroupLatency,
-                        onImportSingleNodes = vm::importSingleNodes
+                        onImportSingleNodes = vm::importSingleNodes,
+                        onShowMessage = vm::showMessage
                     )
                 }
 
