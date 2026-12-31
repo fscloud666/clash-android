@@ -227,8 +227,11 @@ func GetProxiesJSON() string {
 		for _, nodeName := range parsed.All {
 			if node, exists := proxies[nodeName]; exists {
 				delay := node.LastDelayForTestUrl(defaultTestURL)
-				if delay == 0 {
+				if delay == 0 || delay >= 65535 {
 					delay = node.LastDelayForTestUrl("")
+				}
+				if delay >= 65535 {
+					delay = 0
 				}
 				delays[nodeName] = delay
 			}
@@ -293,7 +296,7 @@ func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) 
 		testURL = defaultTestURL
 	}
 	if timeoutMs <= 0 {
-		timeoutMs = 4000
+		timeoutMs = 5000
 	}
 
 	proxies := tunnel.Proxies()
@@ -330,7 +333,7 @@ func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) 
 			defer cancel()
 			delay, err := n.URLTest(ctx, testURL, nil)
 			resMu.Lock()
-			if err != nil {
+			if err != nil || delay >= 65535 {
 				results[name] = 0
 			} else {
 				results[name] = delay

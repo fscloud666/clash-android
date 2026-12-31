@@ -163,7 +163,7 @@ object MihomoBridge {
     fun urlTest(
         groupName: String,
         testUrl: String = "http://cp.cloudflare.com/generate_204",
-        timeoutMs: Int = 4000
+        timeoutMs: Int = 5000
     ): Result<Map<String, Int>> {
         val cls = coreClass ?: return Result.success(emptyMap())
         return runCatching {

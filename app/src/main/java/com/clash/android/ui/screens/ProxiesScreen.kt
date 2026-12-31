@@ -220,7 +220,7 @@ private fun ProxyGroupAccordionCard(
         if (!sortByDelay) group.all
         else group.all.sortedBy { name ->
             val d = group.delays[name] ?: 0
-            if (d <= 0) Int.MAX_VALUE else d
+            if (d <= 0 || d >= 65000) Int.MAX_VALUE else d
         }
     }
 
@@ -256,7 +256,7 @@ private fun ProxyGroupAccordionCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        if (currentDelay > 0) {
+                        if (currentDelay in 1..64999) {
                             Spacer(Modifier.width(6.dp))
                             DelayBadge(delayMs = currentDelay)
                         }
@@ -383,7 +383,7 @@ private fun NodeCard(
 @Composable
 private fun DelayBadge(delayMs: Int) {
     val (text, color) = when {
-        delayMs <= 0 -> "--" to MaterialTheme.colorScheme.onSurfaceVariant
+        delayMs <= 0 || delayMs >= 65000 -> "--" to MaterialTheme.colorScheme.onSurfaceVariant
         delayMs < 200 -> "${delayMs} ms" to Color(0xFF16A34A)
         delayMs < 600 -> "${delayMs} ms" to Color(0xFFD97706)
         else -> "${delayMs} ms" to Color(0xFFDC2626)
