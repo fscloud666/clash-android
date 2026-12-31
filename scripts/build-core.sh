@@ -32,9 +32,10 @@ go mod tidy
 go get golang.org/x/mobile/bind@latest
 gomobile init
 
-echo "==> Compiling mihomo Android AAR -> ${OUT_AAR}"
+echo "==> Compiling mihomo Android AAR (with_gvisor,cmfa) -> ${OUT_AAR}"
 gomobile bind \
   -v \
+  -tags=with_gvisor,cmfa \
   -target=android/arm64,android/arm,android/amd64 \
   -androidapi 26 \
   -javapkg=com.clash \
