@@ -26,7 +26,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const defaultTestURL = "http://www.gstatic.com/generate_204"
+const defaultTestURL = "http://cp.cloudflare.com/generate_204"
 
 // SocketProtector is implemented by Android VpnService to protect outbound sockets from VPN loops.
 type SocketProtector interface {
@@ -314,7 +314,7 @@ func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) 
 	results := make(map[string]uint16)
 	var resMu sync.Mutex
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, 16)
+	sem := make(chan struct{}, 8)
 
 	for _, nodeName := range parsed.All {
 		node, exists := proxies[nodeName]
@@ -560,6 +560,8 @@ func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, error) {
 	cfg["dns"] = dnsMap
 
 	cfg["geo-auto-update"] = false
+	cfg["geodata-loader"] = "memconservative"
+	cfg["unified-delay"] = true
 	delete(cfg, "external-controller")
 
 	if allowLanCfg {

@@ -162,7 +162,7 @@ object MihomoBridge {
 
     fun urlTest(
         groupName: String,
-        testUrl: String = "http://www.gstatic.com/generate_204",
+        testUrl: String = "http://cp.cloudflare.com/generate_204",
         timeoutMs: Int = 4000
     ): Result<Map<String, Int>> {
         val cls = coreClass ?: return Result.success(emptyMap())

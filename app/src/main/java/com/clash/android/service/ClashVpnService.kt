@@ -105,12 +105,20 @@ class ClashVpnService : VpnService() {
                     return@launch
                 }
 
-                // 1. Register VpnService.protect(fd) hook and Karing-style LAN sharing settings
-                MihomoBridge.setSocketProtector { fd -> protect(fd) }
+                // 1. Parse/warm up mihomo config BEFORE building TUN so the phone's physical network
+                //    remains online during any rule-provider checks (prevents 10-20s startup timeouts!)
+                val homeDir = File(filesDir, "mihomo").apply { mkdirs() }
+                app.preloadGeoDatabases()
                 MihomoBridge.setAllowLan(settings.allowLan)
                 MihomoBridge.setLanAuth(settings.lanPort, settings.lanUsername, settings.lanPassword)
+                val warmResult = MihomoBridge.warmUp(homeDir.absolutePath, configFile.absolutePath)
+                if (warmResult.isFailure) {
+                    failAndStop(warmResult.exceptionOrNull()?.message ?: "mihomo 配置解析失败")
+                    return@launch
+                }
 
-                // 2. Build TUN interface with Karing-style Per-App Proxy rules
+                // 2. Register VpnService.protect(fd) hook and establish TUN interface
+                MihomoBridge.setSocketProtector { fd -> protect(fd) }
                 val tun = buildTunInterface(settings)
                 if (tun == null) {
                     failAndStop("无法建立系统 VPN TUN 接口，请检查 VPN 权限")
@@ -118,13 +126,11 @@ class ClashVpnService : VpnService() {
                 }
                 tunInterface = tun
 
-                // 3. Start mihomo Go core attached to a dedicated duplicated TUN fd
-                val homeDir = File(filesDir, "mihomo").apply { mkdirs() }
-                app.preloadGeoDatabases()
+                // 3. Attach TUN fd to the already-warm mihomo core (Hot-Core fast path: ~20ms)
                 val coreTunFd = ParcelFileDescriptor.dup(tun.fileDescriptor).detachFd()
                 val startResult = MihomoBridge.start(homeDir.absolutePath, configFile.absolutePath, coreTunFd)
                 if (startResult.isFailure) {
-                    failAndStop(startResult.exceptionOrNull()?.message ?: "mihomo 内核启动失败")
+                    failAndStop(startResult.exceptionOrNull()?.message ?: "mihomo TUN 启动失败")
                     return@launch
                 }
 
