@@ -68,7 +68,7 @@ fun ProxiesScreen(
         onRefresh()
     }
 
-    val isLive = vpnState == VpnState.RUNNING && allNodes.isNotEmpty()
+    val isLive = allNodes.isNotEmpty()
     val rawNodes = if (isLive) allNodes else previewNodes
     val displayNodes = remember(rawNodes, sortByDelay) {
         if (!sortByDelay) rawNodes
@@ -131,8 +131,7 @@ fun ProxiesScreen(
 
         if (displayNodes.isNotEmpty()) {
             Text(
-                text = if (isLive) "共 ${displayNodes.size} 个节点 · 点击即可切换主节点"
-                else "共 ${displayNodes.size} 个节点 · 启动代理后可测速与切换",
+                text = "共 ${displayNodes.size} 个节点 · 点击即可切换主节点",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
@@ -171,10 +170,7 @@ fun ProxiesScreen(
                             FlatNodeCard(
                                 modifier = Modifier.weight(1f),
                                 node = node,
-                                onClick = {
-                                    if (isLive) onSelectMainNode(node.name)
-                                    else onShowMessage("请先在首页启动代理后再切换节点")
-                                }
+                                onClick = { onSelectMainNode(node.name) }
                             )
                         }
                         if (rowNodes.size == 1) {

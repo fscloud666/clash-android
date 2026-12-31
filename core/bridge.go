@@ -30,8 +30,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// HTTPS test URL is officially recommended by mihomo for unified-delay reliability (prevents HTTP hijacking on Reality/XTLS)
-const defaultTestURL = "https://www.gstatic.com/generate_204"
+// HTTPS test URLs officially recommended by mihomo for unified-delay reliability
+const (
+	defaultTestURL  = "https://www.gstatic.com/generate_204"
+	fallbackTestURL = "https://cp.cloudflare.com/generate_204"
+)
 
 // SocketProtector is implemented by Android VpnService to protect outbound sockets from VPN loops.
 type SocketProtector interface {
@@ -158,6 +161,12 @@ func Start(homeDir string, configPath string, tunFd int32) error {
 		return err
 	}
 
+	// Close any pre-VPN connections opened during WarmUp or offline latency testing
+	// so no unprotected sockets remain pooled after TUN is established.
+	for _, conn := range statistic.DefaultManager.Snapshot().Connections {
+		_ = conn.Close()
+	}
+
 	if tunFd > 0 {
 		tunOpts := LC.Tun{
 			Enable:              true,
@@ -277,9 +286,11 @@ func readNodeDelay(proxies map[string]constant.Proxy, name string, depth int) ui
 		return 0
 	}
 
-	delay := node.LastDelayForTestUrl(defaultTestURL)
-	if delay > 0 && delay < 65535 {
-		return delay
+	for _, url := range []string{defaultTestURL, fallbackTestURL} {
+		delay := node.LastDelayForTestUrl(url)
+		if delay > 0 && delay < 65535 {
+			return delay
+		}
 	}
 
 	// Fallback to general DelayHistory() (e.g. populated by subscription's own url-test URL)
@@ -376,6 +387,19 @@ func resolveActiveLeaf(proxies map[string]constant.Proxy, startName string) stri
 	return curr
 }
 
+// isPrimarySelectorName checks if a Selector group name looks like the main proxy selector
+// (e.g. "🚀 节点选择", "✋ 手动选择", "Proxy") rather than a direct/domestic rule group.
+func isPrimarySelectorName(name string) bool {
+	lower := strings.ToLower(name)
+	keywords := []string{"节点选择", "手动选择", "手动切换", "选择节点", "主节点", "proxy", "select"}
+	for _, kw := range keywords {
+		if strings.Contains(lower, kw) {
+			return true
+		}
+	}
+	return false
+}
+
 // GetAllNodesJSON returns a flat list of all physical leaf proxy nodes in YAML order,
 // marking the currently active primary outbound node as selected.
 func GetAllNodesJSON() string {
@@ -386,37 +410,45 @@ func GetAllNodesJSON() string {
 	pOrder := proxyOrder
 	mu.Unlock()
 
-	// Determine the primary active leaf node
+	// Determine the primary active leaf node (never falsely picking DIRECT/REJECT rule groups)
 	activeLeaf := ""
 	if tunnel.Mode() == tunnel.Global {
 		activeLeaf = resolveActiveLeaf(proxies, "GLOBAL")
 	} else {
-		// Find first Selector group in YAML order
 		type orderedGroup struct {
 			name string
 			idx  int
+			leaf string
 		}
 		ordered := make([]orderedGroup, 0)
 		for name, p := range proxies {
-			if name == "GLOBAL" {
+			if name == "GLOBAL" || p.Type() != constant.Selector {
 				continue
 			}
-			if p.Type() == constant.Selector {
-				idx, ok := gOrder[name]
-				if !ok {
-					idx = 100000
-				}
-				ordered = append(ordered, orderedGroup{name: name, idx: idx})
+			leaf := resolveActiveLeaf(proxies, name)
+			// Skip rule groups currently pointing to DIRECT/REJECT/PASS
+			if leafNode, ok := proxies[leaf]; !ok || isBuiltinOrGroup(leafNode) {
+				continue
 			}
+			idx, ok := gOrder[name]
+			if !ok {
+				idx = 100000
+			}
+			ordered = append(ordered, orderedGroup{name: name, idx: idx, leaf: leaf})
 		}
 		sort.Slice(ordered, func(i, j int) bool {
+			priI := isPrimarySelectorName(ordered[i].name)
+			priJ := isPrimarySelectorName(ordered[j].name)
+			if priI != priJ {
+				return priI
+			}
 			if ordered[i].idx != ordered[j].idx {
 				return ordered[i].idx < ordered[j].idx
 			}
 			return ordered[i].name < ordered[j].name
 		})
 		if len(ordered) > 0 {
-			activeLeaf = resolveActiveLeaf(proxies, ordered[0].name)
+			activeLeaf = ordered[0].leaf
 		}
 	}
 
@@ -465,10 +497,11 @@ func SelectMainNode(nodeName string) error {
 	mu.Unlock()
 
 	type selInfo struct {
-		name string
-		idx  int
-		all  []string
-		sel  *outboundgroup.Selector
+		name      string
+		idx       int
+		all       []string
+		leafCount int
+		sel       *outboundgroup.Selector
 	}
 	selectors := make([]selInfo, 0)
 	for name, p := range proxies {
@@ -491,19 +524,24 @@ func SelectMainNode(nodeName string) error {
 		if err := json.Unmarshal(rawBytes, &parsed); err != nil {
 			continue
 		}
+		leafCnt := 0
+		for _, item := range parsed.All {
+			if n, exists := proxies[item]; exists && !isBuiltinOrGroup(n) {
+				leafCnt++
+			}
+		}
 		idx, ok := gOrder[name]
 		if !ok {
 			idx = 100000
 		}
-		selectors = append(selectors, selInfo{name: name, idx: idx, all: parsed.All, sel: sel})
+		selectors = append(selectors, selInfo{
+			name:      name,
+			idx:       idx,
+			all:       parsed.All,
+			leafCount: leafCnt,
+			sel:       sel,
+		})
 	}
-
-	sort.Slice(selectors, func(i, j int) bool {
-		if selectors[i].idx != selectors[j].idx {
-			return selectors[i].idx < selectors[j].idx
-		}
-		return selectors[i].name < selectors[j].name
-	})
 
 	containsStr := func(list []string, target string) bool {
 		for _, item := range list {
@@ -514,26 +552,41 @@ func SelectMainNode(nodeName string) error {
 		return false
 	}
 
-	// 1. Find the first Selector group in YAML order that directly contains nodeName
-	var matchedGroup *selInfo
-	for i := range selectors {
-		if containsStr(selectors[i].all, nodeName) {
-			matchedGroup = &selectors[i]
-			break
+	// 1. Find the best Selector group directly containing nodeName:
+	//    prefer primary selector names (e.g. "✋ 手动选择", "🚀 节点选择") and groups with the most physical nodes.
+	candidates := make([]selInfo, 0)
+	for _, s := range selectors {
+		if containsStr(s.all, nodeName) {
+			candidates = append(candidates, s)
 		}
 	}
+	sort.Slice(candidates, func(i, j int) bool {
+		priI := isPrimarySelectorName(candidates[i].name)
+		priJ := isPrimarySelectorName(candidates[j].name)
+		if priI != priJ {
+			return priI
+		}
+		if candidates[i].leafCount != candidates[j].leafCount {
+			return candidates[i].leafCount > candidates[j].leafCount
+		}
+		return candidates[i].idx < candidates[j].idx
+	})
 
 	updated := false
-	if matchedGroup != nil {
+	if len(candidates) > 0 {
+		matchedGroup := candidates[0]
 		if err := matchedGroup.sel.Set(nodeName); err == nil {
 			cachefile.Cache().SetSelected(matchedGroup.name, nodeName)
 			updated = true
 		}
-		// If the top-most Selector group doesn't directly contain nodeName, point it to matchedGroup
-		if len(selectors) > 0 && selectors[0].name != matchedGroup.name {
-			if containsStr(selectors[0].all, matchedGroup.name) {
-				if err := selectors[0].sel.Set(matchedGroup.name); err == nil {
-					cachefile.Cache().SetSelected(selectors[0].name, matchedGroup.name)
+		// Point any parent primary selector (e.g. "🚀 节点选择") that contains matchedGroup to matchedGroup
+		for _, parent := range selectors {
+			if parent.name == matchedGroup.name {
+				continue
+			}
+			if isPrimarySelectorName(parent.name) && containsStr(parent.all, matchedGroup.name) {
+				if err := parent.sel.Set(matchedGroup.name); err == nil {
+					cachefile.Cache().SetSelected(parent.name, matchedGroup.name)
 				}
 			}
 		}
@@ -678,12 +731,34 @@ func UrlTestAll(testURL string, timeoutMs int32) (string, error) {
 	return runBatchUrlTest(targets, testURL, timeoutMs)
 }
 
+func testSingleNode(n constant.Proxy, testURL string, timeoutMs int32) uint16 {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
+	delay, err := n.URLTest(ctx, testURL, nil)
+	cancel()
+	if err == nil && delay > 0 && delay < 65535 {
+		return delay
+	}
+
+	// Automatic single retry with fallback URL to eliminate cold-DNS / keep-alive EOF / gstatic rate-limit timeouts
+	retryURL := fallbackTestURL
+	if testURL == fallbackTestURL {
+		retryURL = defaultTestURL
+	}
+	ctx2, cancel2 := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
+	delay2, err2 := n.URLTest(ctx2, retryURL, nil)
+	cancel2()
+	if err2 == nil && delay2 > 0 && delay2 < 65535 {
+		return delay2
+	}
+	return 0
+}
+
 func runBatchUrlTest(targets []constant.Proxy, testURL string, timeoutMs int32) (string, error) {
 	results := make(map[string]uint16, len(targets))
 	var resMu sync.Mutex
 	var wg sync.WaitGroup
-	// Gentle concurrency (6) prevents mobile 5G / Reality SNI handshake congestion
-	sem := make(chan struct{}, 6)
+	// Gentle concurrency (4) prevents mobile 5G / Reality / QUIC handshake congestion
+	sem := make(chan struct{}, 4)
 
 	for _, node := range targets {
 		wg.Add(1)
@@ -691,15 +766,9 @@ func runBatchUrlTest(targets []constant.Proxy, testURL string, timeoutMs int32) 
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
-			defer cancel()
-			delay, err := n.URLTest(ctx, testURL, nil)
+			delay := testSingleNode(n, testURL, timeoutMs)
 			resMu.Lock()
-			if err != nil || delay >= 65535 {
-				results[n.Name()] = 0
-			} else {
-				results[n.Name()] = delay
-			}
+			results[n.Name()] = delay
 			resMu.Unlock()
 		}(node)
 	}

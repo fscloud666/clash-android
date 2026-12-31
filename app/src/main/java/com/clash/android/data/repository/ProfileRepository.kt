@@ -1,6 +1,8 @@
 package com.clash.android.data.repository
 
 import android.content.Context
+import android.net.Uri
+import android.util.Base64
 import com.clash.android.ClashApp
 import com.clash.android.data.model.ProfileItem
 import com.clash.android.data.model.VpnState
@@ -19,6 +21,7 @@ import okhttp3.Request
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.URLDecoder
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -72,9 +75,14 @@ class ProfileRepository(private val context: Context) {
                 val id = UUID.randomUUID().toString()
                 val fileName = "$id.yaml"
                 File(profilesDir, fileName).writeText(parsed.yaml)
+                val autoNodeName = when {
+                    parsed.nodeCount == 1 && !parsed.firstNodeName.isNullOrBlank() -> parsed.firstNodeName
+                    !parsed.firstNodeName.isNullOrBlank() -> "${parsed.firstNodeName} 等 ${parsed.nodeCount} 个节点"
+                    else -> "导入节点 (${parsed.nodeCount})"
+                }
                 val item = ProfileItem(
                     id = id,
-                    name = name.trim().ifEmpty { "导入节点 (${parsed.nodeCount})" },
+                    name = name.trim().ifEmpty { autoNodeName },
                     url = "",
                     fileName = fileName,
                     updatedAt = System.currentTimeMillis(),
@@ -94,7 +102,10 @@ class ProfileRepository(private val context: Context) {
             File(profilesDir, fileName).writeText(parsed.yaml)
 
             val resolvedName = name.trim().ifEmpty {
-                extractFileName(fetchResult.contentDisposition) ?: "订阅配置"
+                extractFileName(fetchResult.contentDisposition)
+                    ?: decodeProfileTitle(fetchResult.profileTitle)
+                    ?: extractNameFromUrl(trimmed)
+                    ?: "订阅配置"
             }
 
             val item = ProfileItem(
@@ -141,7 +152,8 @@ class ProfileRepository(private val context: Context) {
     private data class FetchResult(
         val body: String,
         val userInfoHeader: String?,
-        val contentDisposition: String?
+        val contentDisposition: String?,
+        val profileTitle: String?
     )
 
     private suspend fun fetchSubscriptionWithFallbackUA(url: String): FetchResult {
@@ -192,7 +204,8 @@ class ProfileRepository(private val context: Context) {
                             return FetchResult(
                                 body = body,
                                 userInfoHeader = response.header("Subscription-Userinfo"),
-                                contentDisposition = response.header("Content-Disposition")
+                                contentDisposition = response.header("Content-Disposition"),
+                                profileTitle = response.header("profile-title")
                             )
                         } else {
                             lastError = "订阅返回内容无法解析为 Clash 配置或节点列表"
@@ -275,7 +288,42 @@ class ProfileRepository(private val context: Context) {
 
     private fun extractFileName(disposition: String?): String? {
         if (disposition.isNullOrBlank()) return null
-        val match = Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)\"?").find(disposition)
-        return match?.groupValues?.getOrNull(1)?.removeSuffix(".yaml")?.removeSuffix(".yml")
+        val match = Regex("filename\\*?=(?:UTF-8''|utf-8'')?\"?([^\";]+)\"?").find(disposition)
+        val raw = match?.groupValues?.getOrNull(1)?.trim() ?: return null
+        val decoded = runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+        return decoded
+            .removeSuffix(".yaml")
+            .removeSuffix(".yml")
+            .trim()
+            .ifEmpty { null }
+    }
+
+    private fun decodeProfileTitle(rawHeader: String?): String? {
+        val raw = rawHeader?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        if (raw.startsWith("base64:", ignoreCase = true)) {
+            val b64 = raw.substringAfter(":").trim()
+            val decoded = runCatching {
+                String(Base64.decode(b64, Base64.DEFAULT), Charsets.UTF_8)
+            }.getOrNull()?.trim()
+            if (!decoded.isNullOrEmpty()) return decoded
+        }
+        return runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw).trim().ifEmpty { null }
+    }
+
+    private fun extractNameFromUrl(url: String): String? {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return null
+        val fragment = uri.fragment?.trim().orEmpty()
+        if (fragment.isNotEmpty()) {
+            val decoded = runCatching { URLDecoder.decode(fragment, "UTF-8") }.getOrDefault(fragment).trim()
+            if (decoded.isNotEmpty()) return decoded
+        }
+        for (key in listOf("name", "remark", "remarks", "filename", "title")) {
+            val v = uri.getQueryParameter(key)?.trim().orEmpty()
+            if (v.isNotEmpty()) {
+                return v.removeSuffix(".yaml").removeSuffix(".yml").trim().ifEmpty { null }
+            }
+        }
+        return uri.host?.takeIf { it.isNotBlank() }
     }
 }

@@ -18,7 +18,8 @@ object NodeUriParser {
     data class NormalizedResult(
         val yaml: String,
         val nodeCount: Int,
-        val convertedFromUri: Boolean
+        val convertedFromUri: Boolean,
+        val firstNodeName: String? = null
     )
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -40,8 +41,15 @@ object NodeUriParser {
 
         // 1. Already a Clash / Mihomo YAML configuration?
         if (looksLikeClashYaml(text)) {
-            val count = estimateYamlProxyCount(text)
-            return Result.success(NormalizedResult(yaml = text, nodeCount = count, convertedFromUri = false))
+            val preview = extractPreviewNodes(text)
+            return Result.success(
+                NormalizedResult(
+                    yaml = text,
+                    nodeCount = preview.size,
+                    convertedFromUri = false,
+                    firstNodeName = preview.firstOrNull()?.name
+                )
+            )
         }
 
         // 2. Plain text node URIs or Base64-encoded node URIs?
@@ -75,7 +83,12 @@ object NodeUriParser {
 
         val fullYaml = buildClashYaml(parsedNodes)
         return Result.success(
-            NormalizedResult(yaml = fullYaml, nodeCount = parsedNodes.size, convertedFromUri = true)
+            NormalizedResult(
+                yaml = fullYaml,
+                nodeCount = parsedNodes.size,
+                convertedFromUri = true,
+                firstNodeName = parsedNodes.firstOrNull()?.first
+            )
         )
     }
 
@@ -90,8 +103,18 @@ object NodeUriParser {
         val seen = mutableSetOf<String>()
         val lines = yaml.lines()
         var inProxies = false
+        var itemIndent = -1
         var currentName: String? = null
         var currentType = ""
+
+        val strictNameRegex = Regex("""(?:^|[\s,{])name\s*:\s*(?:"([^"]+)"|'([^']+)'|([^,}\r\n#]+))""")
+        val strictTypeRegex = Regex("""(?:^|[\s,{])type\s*:\s*(?:"([^"]+)"|'([^']+)'|([^,}\r\n#]+))""")
+
+        fun extractMatch(m: MatchResult?): String? {
+            if (m == null) return null
+            val raw = m.groupValues[1].ifEmpty { m.groupValues[2] }.ifEmpty { m.groupValues[3] }
+            return raw.trim().ifEmpty { null }
+        }
 
         fun flush() {
             val n = currentName
@@ -105,22 +128,35 @@ object NodeUriParser {
         for (line in lines) {
             val trimmed = line.trim()
             if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
-            if (!line.startsWith(" ") && !line.startsWith("\t") && trimmed.endsWith(":")) {
+            val indent = line.indexOfFirst { it != ' ' && it != '\t' }.coerceAtLeast(0)
+
+            // Top-level YAML section header (indent 0)
+            if (indent == 0 && trimmed.endsWith(":")) {
                 flush()
-                inProxies = trimmed.startsWith("proxies:")
+                inProxies = trimmed == "proxies:"
+                itemIndent = -1
                 continue
             }
             if (!inProxies) continue
-            if (trimmed.startsWith("-")) {
+
+            // Detect top-level proxy list item (`- ...`) at the exact proxies list indent,
+            // ignoring deeper nested lists like `alpn: [ - h2 ]`
+            if (trimmed.startsWith("-") && (itemIndent == -1 || indent == itemIndent)) {
                 flush()
+                itemIndent = indent
+                val afterDash = trimmed.removePrefix("-").trim()
+                currentName = extractMatch(strictNameRegex.find(afterDash))
+                currentType = extractMatch(strictTypeRegex.find(afterDash)).orEmpty()
+                continue
             }
-            val nameMatch = Regex("""name\s*:\s*["']?([^"',}\r\n]+)["']?""").find(trimmed)
-            if (nameMatch != null) {
-                currentName = nameMatch.groupValues[1].trim()
-            }
-            val typeMatch = Regex("""type\s*:\s*["']?([^"',}\r\n]+)["']?""").find(trimmed)
-            if (typeMatch != null) {
-                currentType = typeMatch.groupValues[1].trim()
+
+            // Only read direct child properties of the proxy item (never nested sub-objects)
+            if (itemIndent >= 0 && indent > itemIndent) {
+                if (currentName == null && trimmed.startsWith("name:")) {
+                    currentName = extractMatch(strictNameRegex.find(trimmed))
+                } else if (currentType.isEmpty() && trimmed.startsWith("type:")) {
+                    currentType = extractMatch(strictTypeRegex.find(trimmed)).orEmpty()
+                }
             }
         }
         flush()

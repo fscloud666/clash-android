@@ -107,8 +107,10 @@ class ClashVpnService : VpnService() {
                     return@launch
                 }
 
-                // 1. Parse/warm up mihomo config BEFORE building TUN so the phone's physical network
-                //    remains online during any rule-provider checks (prevents 10-20s startup timeouts!)
+                // 1. Register VpnService.protect(fd) BEFORE warming up so any socket created during
+                //    config parse/DNS init is already protected against TUN loops.
+                MihomoBridge.setSocketProtector { fd -> protect(fd) }
+
                 val homeDir = File(filesDir, "mihomo").apply { mkdirs() }
                 app.preloadGeoDatabases()
                 MihomoBridge.setAllowLan(settings.allowLan)
@@ -119,8 +121,7 @@ class ClashVpnService : VpnService() {
                     return@launch
                 }
 
-                // 2. Register VpnService.protect(fd) hook and establish TUN interface
-                MihomoBridge.setSocketProtector { fd -> protect(fd) }
+                // 2. Establish TUN interface
                 val tun = buildTunInterface(settings)
                 if (tun == null) {
                     failAndStop("无法建立系统 VPN TUN 接口，请检查 VPN 权限")

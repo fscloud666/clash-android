@@ -79,7 +79,7 @@ fun NodeRoutingScreen(
         onRefresh()
     }
 
-    val isLive = vpnState == VpnState.RUNNING && proxyGroups.isNotEmpty()
+    val isLive = proxyGroups.isNotEmpty()
     val displayGroups = if (isLive) proxyGroups else previewGroups
 
     LaunchedEffect(displayGroups) {
@@ -187,14 +187,8 @@ fun NodeRoutingScreen(
                                 expandedGroups = if (isExpanded) expandedGroups - group.name
                                 else expandedGroups + group.name
                             },
-                            onTestGroup = {
-                                if (isLive) onTestLatency(group.name)
-                                else onShowMessage("请先在首页启动代理后再测速")
-                            },
-                            onSelectNode = { nodeName ->
-                                if (isLive) onSelectProxy(group.name, nodeName)
-                                else onShowMessage("请先在首页启动代理后再切换分流")
-                            }
+                            onTestGroup = { onTestLatency(group.name) },
+                            onSelectNode = { nodeName -> onSelectProxy(group.name, nodeName) }
                         )
                     }
                     item { Spacer(Modifier.height(14.dp)) }

@@ -60,7 +60,7 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Build & Sign Official Release APK (v1.1)
+      - name: Build & Sign Official Release APK (v1.1.1)
         run: |
           gradle assembleRelease
           mkdir -p dist
@@ -78,34 +78,30 @@ jobs:
             --ks-key-alias clash \
             --ks-pass pass:clash123456 \
             --key-pass pass:clash123456 \
-            --out dist/Clash-v1.1.apk \
+            --out dist/Clash-v1.1.1.apk \
             dist/Clash-aligned.apk
           rm -f dist/Clash-aligned.apk
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Clash-v1.1-apk
-          path: dist/Clash-v1.1.apk
+          name: Clash-v1.1.1-apk
+          path: dist/Clash-v1.1.1.apk
 
-      - name: Publish Official v1.1 Release
+      - name: Publish Official v1.1.1 Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1
-          name: Clash v1.1
+          tag_name: v1.1.1
+          name: Clash v1.1.1
           body: |
-            Clash Android 正式版 v1.1 更新，进一步精简交互并修复规则分流与测速核心问题。
+            Clash Android v1.1.1 稳定性修复版，重点解决导入预览节点异常、自动命名缺失与延迟测速不稳问题。
 
-            ### 工作原理简述
-            通过 Android 系统 `VpnService` 建立虚拟 TUN 网卡拦截本机流量，借助用户态 `gVisor` 协议栈将数据包交给内嵌的 `mihomo` 核心进行规则分流与多协议转发；出站连接通过 `VpnService.protect` 绕过隧道避免回环，并配合本地 `fake-ip` DNS 与内置离线地理库（Country / ASN / GeoIP / GeoSite）完成快速解析与分流。
+            ### v1.1.1 修复内容
+            - **修复导入后未开 VPN 时节点数量异常**：修复 YAML 预览解析把 `servername` / `alpn` 子字段误判为节点的问题，并在未启动代理时直接通过内核加载真实节点列表。
+            - **导入自动带出原名**：添加单节点或订阅链接时若留空名称，自动提取节点链接自带名称或订阅响应头 / 链接自带名称（自动 URL 解码）。
+            - **修复默认选中直连与测速不稳**：优化主策略组识别逻辑，不再误选中 `DIRECT` 规则组；支持未开启代理时直接测速与切换节点；降低并发至 4 并加入双测速地址自动重试，同时在启动 TUN 前注册保护钩子并清理旧连接，大幅减少首次测速超时。
 
-            ### v1.1 主要更新
-            - **全新极简首页**：首页 2×2 卡片精简为「下载 / 上传 / 节点分流 / 应用分流」，移除冗余带宽测速模块，界面更清爽。
-            - **「全部节点」平铺页**：「节点」页改为直接平铺展示配置内所有真实节点，支持一键全测、按延迟排序、添加单节点与点击即切换主出口。
-            - **「节点分流」与规则修复**：首页「节点分流」按 YAML 原顺序管理各策略组，右上角内置「域名检测」；修复远程 `rule-providers` 规则集启动时未拉取导致规则落入漏网之鱼的问题，并支持嵌套策略组递归测速。
-            - **「应用分流」逻辑优化**：黑白名单切换新增清晰模式逻辑提示，继续支持隐藏系统应用、仅看已选、实时搜索与批量勾选。
-
-            直接下载下方 **`Clash-v1.1.apk`** 安装即可（如遇到签名冲突提示，卸载旧版后重新安装即可）。
+            直接下载下方 **`Clash-v1.1.1.apk`** 安装即可（如提示签名冲突，先卸载旧版再装）。
           prerelease: false
           make_latest: true
-          files: dist/Clash-v1.1.apk
+          files: dist/Clash-v1.1.1.apk

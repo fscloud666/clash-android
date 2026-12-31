@@ -116,9 +116,13 @@ object VpnController {
     }
 
     fun refreshProxies() {
-        if (_vpnState.value == VpnState.RUNNING) {
-            _proxyGroups.value = MihomoBridge.getProxies()
-            _allNodes.value = MihomoBridge.getAllNodes()
+        val groups = MihomoBridge.getProxies()
+        val nodes = MihomoBridge.getAllNodes()
+        if (groups.isNotEmpty() || _vpnState.value == VpnState.RUNNING) {
+            _proxyGroups.value = groups
+        }
+        if (nodes.isNotEmpty() || _vpnState.value == VpnState.RUNNING) {
+            _allNodes.value = nodes
         }
     }
 

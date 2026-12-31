@@ -5,6 +5,7 @@ import com.clash.android.core.MihomoBridge
 import com.clash.android.data.repository.AppListRepository
 import com.clash.android.data.repository.ProfileRepository
 import com.clash.android.data.repository.SettingsRepository
+import com.clash.android.service.VpnController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,7 +46,9 @@ class ClashApp : Application() {
                             MihomoBridge.setAllowLan(settings.allowLan)
                             MihomoBridge.setLanAuth(settings.lanPort, settings.lanUsername, settings.lanPassword)
                             val homeDir = File(filesDir, "mihomo").apply { mkdirs() }.absolutePath
-                            MihomoBridge.warmUp(homeDir, cfgFile.absolutePath)
+                            if (MihomoBridge.warmUp(homeDir, cfgFile.absolutePath).isSuccess) {
+                                VpnController.refreshProxies()
+                            }
                         }
                     }
                 }

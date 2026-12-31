@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -112,20 +113,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun ensureCoreWarmedUp(): Boolean {
+        if (!MihomoBridge.isCoreAvailable) return false
+        if (vpnState.value == VpnState.RUNNING) return true
+        val active = profiles.value.firstOrNull { it.id == settings.value.activeProfileId }
+            ?: profiles.value.firstOrNull()
+            ?: return false
+        val cfgFile = profileRepo.getConfigFile(active)
+        if (!cfgFile.exists()) return false
+        app.preloadGeoDatabases()
+        val s = settings.value
+        MihomoBridge.setAllowLan(s.allowLan)
+        MihomoBridge.setLanAuth(s.lanPort, s.lanUsername, s.lanPassword)
+        val homeDir = File(app.filesDir, "mihomo").apply { mkdirs() }.absolutePath
+        return MihomoBridge.warmUp(homeDir, cfgFile.absolutePath).isSuccess
+    }
+
     fun selectMainNode(nodeName: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val res = VpnController.selectMainNode(nodeName)
-            if (res.isFailure) {
-                _snackbarMessage.value = res.exceptionOrNull()?.message ?: "切换节点失败"
+            if (ensureCoreWarmedUp()) {
+                val res = VpnController.selectMainNode(nodeName)
+                if (res.isFailure) {
+                    _snackbarMessage.value = res.exceptionOrNull()?.message ?: "切换节点失败"
+                }
             }
         }
     }
 
     fun selectProxy(groupName: String, proxyName: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val res = VpnController.selectProxy(groupName, proxyName)
-            if (res.isFailure) {
-                _snackbarMessage.value = res.exceptionOrNull()?.message ?: "切换节点失败"
+            if (ensureCoreWarmedUp()) {
+                val res = VpnController.selectProxy(groupName, proxyName)
+                if (res.isFailure) {
+                    _snackbarMessage.value = res.exceptionOrNull()?.message ?: "切换节点失败"
+                }
             }
         }
     }
@@ -133,6 +154,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshProxies() {
         viewModelScope.launch(Dispatchers.IO) {
             if (vpnState.value == VpnState.RUNNING) {
+                VpnController.refreshProxies()
+            } else if (vpnState.value == VpnState.STOPPED && ensureCoreWarmedUp()) {
                 VpnController.refreshProxies()
             }
             val active = profiles.value.firstOrNull { it.id == settings.value.activeProfileId }
@@ -171,6 +194,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_testingGroup.value != null || _isTestingAll.value) return
         _testingGroup.value = groupName
         viewModelScope.launch(Dispatchers.IO) {
+            if (!ensureCoreWarmedUp()) {
+                _snackbarMessage.value = "请先导入并选择一个配置文件"
+                _testingGroup.value = null
+                return@launch
+            }
             val result = MihomoBridge.urlTest(groupName)
             if (result.isSuccess) {
                 VpnController.refreshProxies()
@@ -184,12 +212,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun testAllNodes() {
         if (_isTestingAll.value || _testingGroup.value != null) return
-        if (vpnState.value != VpnState.RUNNING) {
-            _snackbarMessage.value = "请先在首页启动代理后再测速"
-            return
-        }
         _isTestingAll.value = true
         viewModelScope.launch(Dispatchers.IO) {
+            if (!ensureCoreWarmedUp()) {
+                _snackbarMessage.value = "请先导入并选择一个配置文件"
+                _isTestingAll.value = false
+                return@launch
+            }
             val result = MihomoBridge.urlTestAll()
             if (result.isSuccess) {
                 val map = result.getOrDefault(emptyMap())
@@ -215,6 +244,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (settings.value.activeProfileId == null) {
                     settingsRepo.setActiveProfileId(item.id)
                 }
+                refreshProxies()
                 _snackbarMessage.value = "已导入：${item.name}"
             }.onFailure { err ->
                 _snackbarMessage.value = err.message ?: "导入失败"
@@ -231,6 +261,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (settings.value.activeProfileId == null) {
                     settingsRepo.setActiveProfileId(item.id)
                 }
+                refreshProxies()
                 _snackbarMessage.value = "已导入本地配置：${item.name}"
             }.onFailure { err ->
                 _snackbarMessage.value = err.message ?: "导入失败"
