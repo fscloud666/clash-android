@@ -125,7 +125,7 @@ func Start(homeDir string, configPath string, tunFd int32) error {
 	if tunFd > 0 {
 		tunOpts := LC.Tun{
 			Enable:              true,
-			Stack:               constant.TunGVisor,
+			Stack:               constant.TunGvisor,
 			DNSHijack:           []string{"any:53", "tcp://any:53"},
 			AutoRoute:           false,
 			AutoDetectInterface: false,
