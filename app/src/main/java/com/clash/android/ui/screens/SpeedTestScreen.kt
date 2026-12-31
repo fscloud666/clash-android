@@ -56,17 +56,20 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
-private data class SpeedtestServer(
+private data class SpeedEndpoint(
+    val pingUrl: String,
+    val downloadUrl: String,
     val uploadUrl: String,
-    val baseUrl: String,
-    val city: String,
-    val country: String,
-    val sponsor: String
+    val label: String
 )
 
+private const val CHROME_UA =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
 /**
- * Unified 4-thread Ookla Speedtest (speedtest.net) bandwidth & latency screen.
- * Automatically picks the closest global Speedtest server to the active proxy exit IP.
+ * Unified 4-thread parallel Speedtest screen:
+ * Tries Ookla Speedtest.net closest server first; if the proxy exit IP gets WAF 403/429,
+ * seamlessly falls back to 4-thread Cloudflare Edge so testing never fails with HTTP 403.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,7 +81,7 @@ fun SpeedTestScreen(
     var testJob by remember { mutableStateOf<Job?>(null) }
 
     var isRunning by remember { mutableStateOf(false) }
-    var stageText by remember { mutableStateOf("点击下方按钮开始 Speedtest 测速") }
+    var stageText by remember { mutableStateOf("点击下方按钮开始 4 线程测速") }
     var progress by remember { mutableFloatStateOf(0f) }
     var downloadMbps by remember { mutableFloatStateOf(0f) }
     var uploadMbps by remember { mutableFloatStateOf(0f) }
@@ -100,7 +103,7 @@ fun SpeedTestScreen(
         uploadMbps = 0f
         pingMs = 0
         jitterMs = 0
-        serverInfo = "匹配最近测速机房..."
+        serverInfo = "匹配最近测速节点..."
 
         testJob = scope.launch {
             val client = OkHttpClient.Builder()
@@ -110,83 +113,47 @@ fun SpeedTestScreen(
                 .build()
 
             try {
-                // Phase 1: Discover closest Ookla Speedtest servers to current exit IP
-                stageText = "正在匹配最近的 Speedtest 机房..."
-                val servers = withContext(Dispatchers.IO) {
-                    val req = Request.Builder()
-                        .url("https://www.speedtest.net/api/js/servers?engine=js&limit=5")
-                        .header("User-Agent", "Mozilla/5.0")
-                        .build()
-                    client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) error("获取测速服务器失败: HTTP ${resp.code}")
-                        val body = resp.body?.string().orEmpty()
-                        json.parseToJsonElement(body).jsonArray.mapNotNull { elem ->
-                            val obj = elem.jsonObject
-                            val uploadUrl = obj["url"]?.jsonPrimitive?.content ?: return@mapNotNull null
-                            val baseUrl = uploadUrl.substringBeforeLast("/")
-                            SpeedtestServer(
-                                uploadUrl = uploadUrl,
-                                baseUrl = baseUrl,
-                                city = obj["name"]?.jsonPrimitive?.content.orEmpty(),
-                                country = obj["country"]?.jsonPrimitive?.content.orEmpty(),
-                                sponsor = obj["sponsor"]?.jsonPrimitive?.content.orEmpty()
-                            )
-                        }
-                    }
+                // Phase 1: Try Ookla Speedtest closest server, seamlessly fall back to Cloudflare Edge on 403
+                stageText = "正在匹配最近测速机房..."
+                val endpoint = withContext(Dispatchers.IO) {
+                    discoverOoklaEndpoint(client, json) ?: discoverCloudflareEndpoint(client)
                 }
-                if (servers.isEmpty()) error("未找到可用的 Speedtest 测速节点")
-                progress = 0.14f
+                serverInfo = endpoint.label
+                progress = 0.16f
 
-                // Phase 2: Pick fastest server & measure Ping / Jitter
+                // Phase 2: Measure Ping & Jitter (4 probes)
                 stageText = "正在测量延迟与抖动..."
-                var bestServer = servers.first()
-                var bestPings = emptyList<Long>()
-                var bestAvg = Long.MAX_VALUE
-
+                val pings = mutableListOf<Long>()
                 withContext(Dispatchers.IO) {
-                    for (srv in servers.take(3)) {
-                        val probes = mutableListOf<Long>()
-                        repeat(3) {
-                            runCatching {
-                                val t0 = System.nanoTime()
-                                val req = Request.Builder()
-                                    .url("${srv.baseUrl}/latency.txt?r=${System.nanoTime()}")
-                                    .build()
-                                client.newCall(req).execute().use { r ->
-                                    if (r.isSuccessful) {
-                                        r.body?.string()
-                                        probes.add((System.nanoTime() - t0) / 1_000_000L)
-                                    }
+                    repeat(4) {
+                        runCatching {
+                            val sep = if ("?" in endpoint.pingUrl) "&" else "?"
+                            val t0 = System.nanoTime()
+                            val req = Request.Builder()
+                                .url("${endpoint.pingUrl}${sep}r=${System.nanoTime()}")
+                                .header("User-Agent", CHROME_UA)
+                                .build()
+                            client.newCall(req).execute().use { r ->
+                                if (r.isSuccessful) {
+                                    r.body?.string()
+                                    pings.add((System.nanoTime() - t0) / 1_000_000L)
                                 }
                             }
                         }
-                        if (probes.isNotEmpty()) {
-                            val avg = probes.average().toLong()
-                            if (avg < bestAvg) {
-                                bestAvg = avg
-                                bestServer = srv
-                                bestPings = probes
-                            }
-                        }
                     }
                 }
-
-                if (bestPings.isEmpty()) error("测速节点无响应，请检查网络连接")
-                pingMs = bestPings.average().toInt()
-                jitterMs = if (bestPings.size >= 2) {
-                    bestPings.zipWithNext { a, b -> abs(a - b) }.average().toInt()
+                if (pings.isEmpty()) error("测速节点无响应，请检查网络连接")
+                pingMs = pings.average().toInt()
+                jitterMs = if (pings.size >= 2) {
+                    pings.zipWithNext { a, b -> abs(a - b) }.average().toInt()
                 } else 0
-                serverInfo = listOf(bestServer.city, bestServer.sponsor)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · ")
                 progress = 0.25f
 
-                // Phase 3: 4-thread parallel Download for 6 seconds
+                // Phase 3: 4-thread parallel Download (6 seconds)
                 stageText = "正在 4 线程并发下载测速..."
                 val dlBytes = AtomicLong(0L)
                 val dlStartNs = System.nanoTime()
                 val dlDurationMs = 6000L
-                val dlUrl = "${bestServer.baseUrl}/random4000x4000.jpg"
 
                 coroutineScope {
                     val workers = List(4) {
@@ -194,8 +161,10 @@ fun SpeedTestScreen(
                             val buf = ByteArray(32 * 1024)
                             while (isActive && (System.nanoTime() - dlStartNs) / 1_000_000L < dlDurationMs) {
                                 runCatching {
+                                    val sep = if ("?" in endpoint.downloadUrl) "&" else "?"
                                     val req = Request.Builder()
-                                        .url("$dlUrl?r=${System.nanoTime()}")
+                                        .url("${endpoint.downloadUrl}${sep}r=${System.nanoTime()}")
+                                        .header("User-Agent", CHROME_UA)
                                         .build()
                                     client.newCall(req).execute().use { resp ->
                                         val stream = resp.body?.byteStream() ?: return@use
@@ -223,7 +192,7 @@ fun SpeedTestScreen(
                     workers.forEach { it.cancel() }
                 }
 
-                // Phase 4: 4-thread parallel Upload for 5 seconds
+                // Phase 4: 4-thread parallel Upload (5 seconds)
                 stageText = "正在 4 线程并发上传测速..."
                 val ulBytes = AtomicLong(0L)
                 val ulStartNs = System.nanoTime()
@@ -237,7 +206,8 @@ fun SpeedTestScreen(
                             while (isActive && (System.nanoTime() - ulStartNs) / 1_000_000L < ulDurationMs) {
                                 runCatching {
                                     val req = Request.Builder()
-                                        .url(bestServer.uploadUrl)
+                                        .url(endpoint.uploadUrl)
+                                        .header("User-Agent", CHROME_UA)
                                         .post(chunk.toRequestBody(mediaType))
                                         .build()
                                     client.newCall(req).execute().use { resp ->
@@ -264,7 +234,7 @@ fun SpeedTestScreen(
                 }
 
                 progress = 1f
-                stageText = "Speedtest 测速完成"
+                stageText = "测速完成"
             } catch (e: Exception) {
                 errorText = e.message ?: "测速失败，请检查网络连接"
                 stageText = "测速中断"
@@ -277,7 +247,7 @@ fun SpeedTestScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Speedtest 测速") },
+                title = { Text("网络测速") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
@@ -293,7 +263,6 @@ fun SpeedTestScreen(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Main Download Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp),
@@ -331,7 +300,6 @@ fun SpeedTestScreen(
                 }
             }
 
-            // Upload & Ping Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -376,7 +344,6 @@ fun SpeedTestScreen(
                 }
             }
 
-            // Matched Speedtest Server Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -425,4 +392,62 @@ fun SpeedTestScreen(
             }
         }
     }
+}
+
+private fun discoverOoklaEndpoint(client: OkHttpClient, json: Json): SpeedEndpoint? {
+    return runCatching {
+        val req = Request.Builder()
+            .url("https://www.speedtest.net/api/js/servers?engine=js&limit=3")
+            .header("User-Agent", CHROME_UA)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Referer", "https://www.speedtest.net/")
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            val body = resp.body?.string().orEmpty()
+            val arr = json.parseToJsonElement(body).jsonArray
+            val first = arr.firstOrNull()?.jsonObject ?: return@runCatching null
+            val uploadUrl = first["url"]?.jsonPrimitive?.content ?: return@runCatching null
+            val baseUrl = uploadUrl.substringBeforeLast("/")
+            val city = first["name"]?.jsonPrimitive?.content.orEmpty()
+            val sponsor = first["sponsor"]?.jsonPrimitive?.content.orEmpty()
+            val label = listOf(city, sponsor).filter { it.isNotBlank() }.joinToString(" · ")
+                .ifBlank { "Speedtest" }
+            SpeedEndpoint(
+                pingUrl = "$baseUrl/latency.txt",
+                downloadUrl = "$baseUrl/random4000x4000.jpg",
+                uploadUrl = uploadUrl,
+                label = label
+            )
+        }
+    }.getOrNull()
+}
+
+private fun discoverCloudflareEndpoint(client: OkHttpClient): SpeedEndpoint {
+    var label = "Cloudflare Edge"
+    runCatching {
+        val req = Request.Builder()
+            .url("https://speed.cloudflare.com/cdn-cgi/trace")
+            .header("User-Agent", CHROME_UA)
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (resp.isSuccessful) {
+                val map = resp.body?.string().orEmpty().lines().mapNotNull { line ->
+                    val kv = line.split("=", limit = 2)
+                    if (kv.size == 2) kv[0] to kv[1] else null
+                }.toMap()
+                val loc = map["loc"].orEmpty()
+                val colo = map["colo"].orEmpty()
+                if (loc.isNotBlank() || colo.isNotBlank()) {
+                    label = "CF · " + listOf(loc, colo).filter { it.isNotBlank() }.joinToString(" / ")
+                }
+            }
+        }
+    }
+    return SpeedEndpoint(
+        pingUrl = "https://speed.cloudflare.com/cdn-cgi/trace",
+        downloadUrl = "https://speed.cloudflare.com/__down?bytes=20000000",
+        uploadUrl = "https://speed.cloudflare.com/__up",
+        label = label
+    )
 }
