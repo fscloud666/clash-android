@@ -21,9 +21,11 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Sort
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,8 +33,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,21 +56,24 @@ import com.clash.android.data.model.VpnState
 fun ProxiesScreen(
     vpnState: VpnState,
     proxyGroups: List<ProxyGroup>,
+    previewGroups: List<ProxyGroup>,
     testingGroup: String?,
     onRefresh: () -> Unit,
     onSelectProxy: (groupName: String, proxyName: String) -> Unit,
-    onTestLatency: (groupName: String) -> Unit
+    onTestLatency: (groupName: String) -> Unit,
+    onImportSingleNodes: (name: String, uriText: String) -> Unit
 ) {
     var selectedGroupName by remember { mutableStateOf<String?>(null) }
     var sortByDelay by remember { mutableStateOf(false) }
+    var showImportNodeDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(vpnState) {
-        if (vpnState == VpnState.RUNNING) {
-            onRefresh()
-        }
+        onRefresh()
     }
 
-    val activeGroup = proxyGroups.firstOrNull { it.name == selectedGroupName } ?: proxyGroups.firstOrNull()
+    val isLive = vpnState == VpnState.RUNNING && proxyGroups.isNotEmpty()
+    val displayGroups = if (isLive) proxyGroups else previewGroups
+    val activeGroup = displayGroups.firstOrNull { it.name == selectedGroupName } ?: displayGroups.firstOrNull()
 
     Column(
         modifier = Modifier
@@ -83,8 +90,8 @@ fun ProxiesScreen(
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
-            if (activeGroup != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isLive && activeGroup != null) {
                     IconButton(onClick = { sortByDelay = !sortByDelay }) {
                         Icon(
                             imageVector = Icons.Rounded.Sort,
@@ -110,80 +117,149 @@ fun ProxiesScreen(
                         }
                     }
                 }
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        if (vpnState != VpnState.RUNNING) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = "请先在首页启动代理以查看和切换节点",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            return
-        }
-
-        if (proxyGroups.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = "当前配置未包含可选代理组",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            return
-        }
-
-        // Group tabs
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(vertical = 4.dp)
-        ) {
-            items(proxyGroups, key = { it.name }) { group ->
-                FilterChip(
-                    selected = group.name == activeGroup?.name,
-                    onClick = { selectedGroupName = group.name },
-                    label = { Text(group.name) }
-                )
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        if (activeGroup != null) {
-            val nodes = remember(activeGroup, sortByDelay) {
-                if (!sortByDelay) {
-                    activeGroup.all
-                } else {
-                    activeGroup.all.sortedBy { name ->
-                        val delay = activeGroup.delays[name] ?: 0
-                        if (delay <= 0) Int.MAX_VALUE else delay
-                    }
-                }
-            }
-
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(nodes, key = { "${activeGroup.name}_$it" }) { nodeName ->
-                    val isSelected = activeGroup.now == nodeName
-                    val delay = activeGroup.delays[nodeName] ?: 0
-                    NodeCard(
-                        name = nodeName,
-                        delayMs = delay,
-                        selected = isSelected,
-                        onClick = { onSelectProxy(activeGroup.name, nodeName) }
+                IconButton(onClick = { showImportNodeDialog = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "导入单节点",
+                        tint = MaterialTheme.colorScheme.primary
                     )
                 }
             }
         }
+
+        Spacer(Modifier.height(10.dp))
+
+        if (displayGroups.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "暂无可用节点",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "点击右上角 + 导入单节点链接，或在「配置」页添加订阅",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            // Group tabs
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 4.dp)
+            ) {
+                items(displayGroups, key = { it.name }) { group ->
+                    FilterChip(
+                        selected = group.name == activeGroup?.name,
+                        onClick = { selectedGroupName = group.name },
+                        label = { Text(group.name) }
+                    )
+                }
+            }
+
+            if (!isLive) {
+                Text(
+                    text = "当前为节点预览，前往「首页」启动代理后可测速与切换",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            if (activeGroup != null) {
+                val nodes = remember(activeGroup, sortByDelay) {
+                    if (!sortByDelay) {
+                        activeGroup.all
+                    } else {
+                        activeGroup.all.sortedBy { name ->
+                            val delay = activeGroup.delays[name] ?: 0
+                            if (delay <= 0) Int.MAX_VALUE else delay
+                        }
+                    }
+                }
+
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(nodes, key = { "${activeGroup.name}_$it" }) { nodeName ->
+                        val isSelected = activeGroup.now == nodeName
+                        val delay = activeGroup.delays[nodeName] ?: 0
+                        NodeCard(
+                            name = nodeName,
+                            delayMs = delay,
+                            selected = isSelected,
+                            onClick = {
+                                if (isLive) onSelectProxy(activeGroup.name, nodeName)
+                            }
+                        )
+                    }
+                }
+            }
+        }
     }
+
+    if (showImportNodeDialog) {
+        ImportSingleNodeDialog(
+            onDismiss = { showImportNodeDialog = false },
+            onConfirm = { name, uri ->
+                showImportNodeDialog = false
+                onImportSingleNodes(name, uri)
+            }
+        )
+    }
+}
+
+@Composable
+private fun ImportSingleNodeDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (name: String, uriText: String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var uriText by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("导入单节点 / 节点链接") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("备注名称（可选）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = uriText,
+                    onValueChange = { uriText = it },
+                    label = { Text("节点链接（支持多行）") },
+                    placeholder = { Text("vmess://、vless://、ss://、trojan://、hy2://") },
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(name, uriText) },
+                enabled = uriText.isNotBlank()
+            ) {
+                Text("导入")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        }
+    )
 }
 
 @Composable

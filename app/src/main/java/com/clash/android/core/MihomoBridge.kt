@@ -4,6 +4,7 @@ import com.clash.android.data.model.ProxyGroup
 import com.clash.android.data.model.TrafficStats
 import kotlinx.serialization.json.Json
 import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Proxy
 
 /**
  * Reflection-based bridge to the gomobile-compiled mihomo core (`com.clash.core.Core`).
@@ -15,6 +16,7 @@ import java.lang.reflect.InvocationTargetException
 object MihomoBridge {
 
     private const val CORE_CLASS = "com.clash.core.Core"
+    private const val PROTECTOR_INTERFACE = "com.clash.core.SocketProtector"
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -41,6 +43,27 @@ object MihomoBridge {
         Result.failure(e.targetException ?: e)
     } catch (e: Throwable) {
         Result.failure(e)
+    }
+
+    fun setSocketProtector(protectFn: ((Int) -> Boolean)?): Result<Unit> {
+        val cls = coreClass ?: return Result.success(Unit)
+        return invokeCatching {
+            val iface = Class.forName(PROTECTOR_INTERFACE)
+            val method = cls.getMethod("setSocketProtector", iface)
+            if (protectFn == null) {
+                method.invoke(null, null)
+            } else {
+                val proxy = Proxy.newProxyInstance(iface.classLoader, arrayOf(iface)) { _, m, args ->
+                    if (m.name == "protect" && args != null && args.isNotEmpty()) {
+                        protectFn((args[0] as Number).toInt())
+                    } else {
+                        false
+                    }
+                }
+                method.invoke(null, proxy)
+            }
+            Unit
+        }
     }
 
     fun start(homeDir: String, configPath: String, tunFd: Int): Result<Unit> {

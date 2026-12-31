@@ -3,41 +3,41 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Pure white background matching classic Clash icon -->
+    <!-- Pure white background -->
     <path
         android:fillColor="#FFFFFF"
         android:pathData="M0,0h108v108h-108z" />
 
-    <!-- Classic Clash Blue Sitting Cat Body & Pointed Ears -->
+    <!-- Refined, sleek smaller Clash blue sitting cat (~48% safe-zone height with generous white breathing room) -->
     <path
         android:fillColor="#1677FF"
-        android:pathData="M42.5,27.5 L50.2,36.8 Q56,35.6 61.8,36.8 L69.5,27.5 Q70.6,26.4 71.1,28.0 L76.2,75.2 Q76.5,78.5 73.2,78.5 L38.8,78.5 Q35.5,78.5 35.8,75.2 L40.9,28.0 Q41.4,26.4 42.5,27.5 Z" />
+        android:pathData="M45.8,35.8 L51.1,42.3 Q55.2,41.5 59.3,42.3 L64.6,35.8 Q65.4,35.0 65.8,36.2 L69.4,69.5 Q69.6,71.8 67.3,71.8 L43.1,71.8 Q40.8,71.8 41.0,69.5 L44.6,36.2 Q45.0,35.0 45.8,35.8 Z" />
 
-    <!-- Curved Tail on Bottom-Left -->
+    <!-- Graceful curved tail on bottom-left -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#1677FF"
-        android:strokeWidth="4.2"
+        android:strokeWidth="3.0"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M37.5,75.8 C29.5,75.8 25.5,71.2 26.2,65.5 C26.6,62.4 28.4,60.8 30.2,60.8" />
+        android:pathData="M42.2,69.8 C36.6,69.8 33.8,66.6 34.3,62.6 C34.6,60.4 35.8,59.3 37.1,59.3" />
 
-    <!-- Left White Eye -->
+    <!-- Left white eye -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M47.8,47.2 A2.7,2.7 0 1,0 47.8,52.6 A2.7,2.7 0 1,0 47.8,47.2 Z" />
+        android:pathData="M49.4,49.8 A1.9,1.9 0 1,0 49.4,53.6 A1.9,1.9 0 1,0 49.4,49.8 Z" />
 
-    <!-- Right White Eye -->
+    <!-- Right white eye -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M64.2,47.2 A2.7,2.7 0 1,0 64.2,52.6 A2.7,2.7 0 1,0 64.2,47.2 Z" />
+        android:pathData="M61.0,49.8 A1.9,1.9 0 1,0 61.0,53.6 A1.9,1.9 0 1,0 61.0,49.8 Z" />
 
-    <!-- Tiny White Inverted-V Mouth -->
+    <!-- Tiny white inverted-V mouth -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.9"
+        android:strokeWidth="1.4"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M53.5,58.2 L56.0,55.6 L58.5,58.2" />
+        android:pathData="M53.5,57.4 L55.2,55.6 L56.9,57.4" />
 </vector>

@@ -15,6 +15,7 @@ import com.clash.android.data.model.ProxyMode
 import com.clash.android.data.model.ThemeMode
 import com.clash.android.data.model.TrafficStats
 import com.clash.android.data.model.VpnState
+import com.clash.android.data.parser.NodeUriParser
 import com.clash.android.service.VpnController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +41,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val proxyGroups: StateFlow<List<ProxyGroup>> = VpnController.proxyGroups
     val connectedSinceMs: StateFlow<Long> = VpnController.connectedSinceMs
     val lastError: StateFlow<String?> = VpnController.lastError
+
+    private val _previewGroups = MutableStateFlow<List<ProxyGroup>>(emptyList())
+    val previewGroups: StateFlow<List<ProxyGroup>> = _previewGroups.asStateFlow()
 
     private val _testingGroup = MutableStateFlow<String?>(null)
     val testingGroup: StateFlow<String?> = _testingGroup.asStateFlow()
@@ -86,7 +90,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshProxies() {
         viewModelScope.launch(Dispatchers.IO) {
-            VpnController.refreshProxies()
+            if (vpnState.value == VpnState.RUNNING) {
+                VpnController.refreshProxies()
+            }
+            val active = profiles.value.firstOrNull { it.id == settings.value.activeProfileId }
+                ?: profiles.value.firstOrNull()
+            if (active != null) {
+                val yaml = profileRepo.readConfigContent(active)
+                _previewGroups.value = NodeUriParser.extractPreviewProxyGroups(yaml)
+            } else {
+                _previewGroups.value = emptyList()
+            }
+        }
+    }
+
+    fun importSingleNodes(name: String, uriText: String) {
+        if (uriText.isBlank()) {
+            _snackbarMessage.value = "请粘贴节点链接"
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = profileRepo.importFromUrl(name, uriText)
+            res.onSuccess { item ->
+                settingsRepo.setActiveProfileId(item.id)
+                refreshProxies()
+                _snackbarMessage.value = "已导入 ${item.nodeCount} 个节点（${item.name}）"
+            }.onFailure { err ->
+                _snackbarMessage.value = err.message ?: "导入节点失败"
+            }
+            _isBusy.value = false
         }
     }
 
@@ -168,6 +201,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setActiveProfile(profile: ProfileItem) {
         viewModelScope.launch {
             settingsRepo.setActiveProfileId(profile.id)
+            refreshProxies()
             _snackbarMessage.value = "已切换配置：${profile.name}"
         }
     }

@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/metacubex/mihomo/adapter"
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
+	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub"
 	"github.com/metacubex/mihomo/hub/executor"
@@ -21,15 +24,16 @@ import (
 
 const defaultTestURL = "https://www.gstatic.com/generate_204"
 
-var (
-	mu      sync.Mutex
-	running bool
-)
-
-type proxyGroupAdapter interface {
-	Now() string
-	All() []string
+// SocketProtector is implemented by Android VpnService to protect outbound sockets from VPN loops.
+type SocketProtector interface {
+	Protect(fd int32) bool
 }
+
+var (
+	mu        sync.Mutex
+	running   bool
+	protector SocketProtector
+)
 
 type ProxyGroupDTO struct {
 	Name   string            `json:"name"`
@@ -44,6 +48,41 @@ type TrafficDTO struct {
 	Down      int64 `json:"down"`
 	UpTotal   int64 `json:"upTotal"`
 	DownTotal int64 `json:"downTotal"`
+}
+
+type rawProxyJSON struct {
+	Name string   `json:"name"`
+	Type string   `json:"type"`
+	Now  string   `json:"now"`
+	All  []string `json:"all"`
+}
+
+// SetSocketProtector registers the Android VpnService.protect(fd) callback on mihomo's dialer.
+func SetSocketProtector(p SocketProtector) {
+	mu.Lock()
+	protector = p
+	mu.Unlock()
+
+	if p == nil {
+		dialer.DefaultSocketHook = nil
+		return
+	}
+
+	dialer.DefaultSocketHook = func(network, address string, conn syscall.RawConn) error {
+		var controlErr error
+		err := conn.Control(func(fd uintptr) {
+			mu.Lock()
+			prot := protector
+			mu.Unlock()
+			if prot != nil {
+				prot.Protect(int32(fd))
+			}
+		})
+		if err != nil {
+			return err
+		}
+		return controlErr
+	}
 }
 
 // Start boots the mihomo core with the given home directory, YAML config path, and Android TUN fd.
@@ -117,6 +156,7 @@ func GetMode() string {
 }
 
 // GetProxiesJSON returns all proxy groups and their latest node latencies as JSON.
+// Uses mihomo's own MarshalJSON to avoid fragile concrete type assertions.
 func GetProxiesJSON() string {
 	proxies := tunnel.Proxies()
 	groups := make([]ProxyGroupDTO, 0)
@@ -125,18 +165,20 @@ func GetProxiesJSON() string {
 		if name == "GLOBAL" {
 			continue
 		}
-		wrapper, ok := proxy.(*adapter.Proxy)
-		if !ok {
+		rawBytes, err := json.Marshal(proxy)
+		if err != nil {
 			continue
 		}
-		group, ok := wrapper.ProxyAdapter.(proxyGroupAdapter)
-		if !ok {
+		var parsed rawProxyJSON
+		if err := json.Unmarshal(rawBytes, &parsed); err != nil {
+			continue
+		}
+		if len(parsed.All) == 0 {
 			continue
 		}
 
-		allNames := group.All()
-		delays := make(map[string]uint16, len(allNames))
-		for _, nodeName := range allNames {
+		delays := make(map[string]uint16, len(parsed.All))
+		for _, nodeName := range parsed.All {
 			if node, exists := proxies[nodeName]; exists {
 				delay := node.LastDelayForTestUrl(defaultTestURL)
 				if delay == 0 {
@@ -148,12 +190,22 @@ func GetProxiesJSON() string {
 
 		groups = append(groups, ProxyGroupDTO{
 			Name:   name,
-			Type:   proxy.Type().String(),
-			Now:    group.Now(),
-			All:    allNames,
+			Type:   parsed.Type,
+			Now:    parsed.Now,
+			All:    parsed.All,
 			Delays: delays,
 		})
 	}
+
+	sort.Slice(groups, func(i, j int) bool {
+		// Put Selector groups first for convenience
+		iSel := strings.EqualFold(groups[i].Type, "Selector")
+		jSel := strings.EqualFold(groups[j].Type, "Selector")
+		if iSel != jSel {
+			return iSel
+		}
+		return groups[i].Name < groups[j].Name
+	})
 
 	data, err := json.Marshal(groups)
 	if err != nil {
@@ -198,13 +250,12 @@ func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) 
 		return "{}", fmt.Errorf("proxy group not found: %s", groupName)
 	}
 
-	wrapper, ok := p.(*adapter.Proxy)
-	if !ok {
-		return "{}", fmt.Errorf("invalid proxy wrapper: %s", groupName)
+	rawBytes, err := json.Marshal(p)
+	if err != nil {
+		return "{}", err
 	}
-
-	group, ok := wrapper.ProxyAdapter.(proxyGroupAdapter)
-	if !ok {
+	var parsed rawProxyJSON
+	if err := json.Unmarshal(rawBytes, &parsed); err != nil || len(parsed.All) == 0 {
 		return "{}", fmt.Errorf("not a proxy group: %s", groupName)
 	}
 
@@ -212,7 +263,7 @@ func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) 
 	var resMu sync.Mutex
 	var wg sync.WaitGroup
 
-	for _, nodeName := range group.All() {
+	for _, nodeName := range parsed.All {
 		node, exists := proxies[nodeName]
 		if !exists {
 			continue
@@ -263,8 +314,8 @@ func CoreVersion() string {
 	return "mihomo " + constant.Version
 }
 
-// patchAndroidConfig cleanly merges Android TUN (gvisor + file-descriptor) and DNS defaults
-// without causing duplicate YAML key errors.
+// patchAndroidConfig cleanly merges Android TUN (gvisor + matching 172.19.0.1/30 + file-descriptor)
+// and DNS defaults without causing duplicate YAML key errors.
 func patchAndroidConfig(rawYAML []byte, tunFd int32) ([]byte, error) {
 	cfg := make(map[string]any)
 	if err := yaml.Unmarshal(rawYAML, &cfg); err != nil {
@@ -277,6 +328,7 @@ func patchAndroidConfig(rawYAML []byte, tunFd int32) ([]byte, error) {
 		dnsMap = make(map[string]any)
 	}
 	dnsMap["enable"] = true
+	dnsMap["listen"] = "0.0.0.0:1053"
 	if _, ok := dnsMap["enhanced-mode"]; !ok {
 		dnsMap["enhanced-mode"] = "fake-ip"
 	}
@@ -297,8 +349,11 @@ func patchAndroidConfig(rawYAML []byte, tunFd int32) ([]byte, error) {
 	if tunFd > 0 {
 		cfg["tun"] = map[string]any{
 			"enable":                true,
+			"device":                "tun0",
 			"stack":                 "gvisor",
-			"dns-hijack":            []string{"any:53"},
+			"mtu":                   9000,
+			"inet4-address":         []string{"172.19.0.1/30"},
+			"dns-hijack":            []string{"any:53", "tcp://any:53"},
 			"auto-route":            false,
 			"auto-detect-interface": false,
 			"file-descriptor":       int(tunFd),

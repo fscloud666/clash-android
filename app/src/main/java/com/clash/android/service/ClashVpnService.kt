@@ -104,7 +104,10 @@ class ClashVpnService : VpnService() {
                     return@launch
                 }
 
-                // 1. Build TUN interface with Karing-style Per-App Proxy rules
+                // 1. Register VpnService.protect(fd) hook so mihomo outbound sockets bypass TUN cleanly
+                MihomoBridge.setSocketProtector { fd -> protect(fd) }
+
+                // 2. Build TUN interface with Karing-style Per-App Proxy rules
                 val tun = buildTunInterface(settings)
                 if (tun == null) {
                     failAndStop("无法建立系统 VPN TUN 接口，请检查 VPN 权限")
@@ -112,10 +115,11 @@ class ClashVpnService : VpnService() {
                 }
                 tunInterface = tun
 
-                // 2. Start mihomo Go core attached to TUN fd
+                // 3. Start mihomo Go core attached to a dedicated duplicated TUN fd
                 val homeDir = File(filesDir, "mihomo").apply { mkdirs() }
                 ensureGeoDatabase(homeDir)
-                val startResult = MihomoBridge.start(homeDir.absolutePath, configFile.absolutePath, tun.fd)
+                val coreTunFd = ParcelFileDescriptor.dup(tun.fileDescriptor).detachFd()
+                val startResult = MihomoBridge.start(homeDir.absolutePath, configFile.absolutePath, coreTunFd)
                 if (startResult.isFailure) {
                     failAndStop(startResult.exceptionOrNull()?.message ?: "mihomo 内核启动失败")
                     return@launch
@@ -228,6 +232,7 @@ class ClashVpnService : VpnService() {
         }
 
         runCatching { MihomoBridge.stop() }
+        runCatching { MihomoBridge.setSocketProtector(null) }
         runCatching { tunInterface?.close() }
         tunInterface = null
 

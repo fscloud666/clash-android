@@ -80,47 +80,33 @@ class ProfileRepository(private val context: Context) {
                 return@runCatching item
             }
 
-            val request = Request.Builder()
-                .url(trimmed)
-                .header("User-Agent", "ClashMetaForAndroid/2.11.0 mihomo/1.19")
-                .build()
+            val fetchResult = fetchSubscriptionWithFallbackUA(trimmed)
+            val parsed = NodeUriParser.normalizeToClashYaml(fetchResult.body).getOrThrow()
+            val userInfo = parseSubscriptionUserInfo(fetchResult.userInfoHeader)
+            val id = UUID.randomUUID().toString()
+            val fileName = "$id.yaml"
+            File(profilesDir, fileName).writeText(parsed.yaml)
 
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    error("下载订阅失败: HTTP ${response.code}")
-                }
-                val body = response.body?.string().orEmpty()
-                if (body.isBlank()) {
-                    error("订阅返回内容为空")
-                }
-
-                val parsed = NodeUriParser.normalizeToClashYaml(body).getOrThrow()
-                val userInfo = parseSubscriptionUserInfo(response.header("Subscription-Userinfo"))
-                val id = UUID.randomUUID().toString()
-                val fileName = "$id.yaml"
-                File(profilesDir, fileName).writeText(parsed.yaml)
-
-                val resolvedName = name.trim().ifEmpty {
-                    extractFileName(response.header("Content-Disposition")) ?: "订阅配置"
-                }
-
-                val item = ProfileItem(
-                    id = id,
-                    name = resolvedName,
-                    url = trimmed,
-                    fileName = fileName,
-                    updatedAt = System.currentTimeMillis(),
-                    uploadBytes = userInfo.upload,
-                    downloadBytes = userInfo.download,
-                    totalBytes = userInfo.total,
-                    expireTimestamp = userInfo.expire,
-                    nodeCount = parsed.nodeCount
-                )
-                val updated = _profiles.value + item
-                writeIndex(updated)
-                _profiles.value = updated
-                item
+            val resolvedName = name.trim().ifEmpty {
+                extractFileName(fetchResult.contentDisposition) ?: "订阅配置"
             }
+
+            val item = ProfileItem(
+                id = id,
+                name = resolvedName,
+                url = trimmed,
+                fileName = fileName,
+                updatedAt = System.currentTimeMillis(),
+                uploadBytes = userInfo.upload,
+                downloadBytes = userInfo.download,
+                totalBytes = userInfo.total,
+                expireTimestamp = userInfo.expire,
+                nodeCount = parsed.nodeCount
+            )
+            val updated = _profiles.value + item
+            writeIndex(updated)
+            _profiles.value = updated
+            item
         }
     }
 
@@ -129,33 +115,67 @@ class ProfileRepository(private val context: Context) {
             return@withContext Result.failure(IllegalArgumentException("本地/单节点配置无远程订阅链接"))
         }
         runCatching {
+            val fetchResult = fetchSubscriptionWithFallbackUA(profile.url)
+            val parsed = NodeUriParser.normalizeToClashYaml(fetchResult.body).getOrThrow()
+            getConfigFile(profile).writeText(parsed.yaml)
+            val userInfo = parseSubscriptionUserInfo(fetchResult.userInfoHeader)
+            val updatedItem = profile.copy(
+                updatedAt = System.currentTimeMillis(),
+                uploadBytes = userInfo.upload,
+                downloadBytes = userInfo.download,
+                totalBytes = userInfo.total,
+                expireTimestamp = userInfo.expire,
+                nodeCount = parsed.nodeCount
+            )
+            updateItem(updatedItem)
+            updatedItem
+        }
+    }
+
+    private data class FetchResult(
+        val body: String,
+        val userInfoHeader: String?,
+        val contentDisposition: String?
+    )
+
+    private fun fetchSubscriptionWithFallbackUA(url: String): FetchResult {
+        val userAgents = listOf(
+            "clash.meta",
+            "ClashMetaForAndroid/2.11.0",
+            "ClashforWindows/0.20.39"
+        )
+        var lastError: String = "下载订阅失败"
+        for (ua in userAgents) {
             val request = Request.Builder()
-                .url(profile.url)
-                .header("User-Agent", "ClashMetaForAndroid/2.11.0 mihomo/1.19")
+                .url(url)
+                .header("User-Agent", ua)
                 .build()
-
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    error("更新失败: HTTP ${response.code}")
+            try {
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        lastError = "下载订阅失败: HTTP ${response.code}"
+                        return@use
+                    }
+                    val body = response.body?.string().orEmpty()
+                    if (body.isBlank()) {
+                        lastError = "订阅返回内容为空"
+                        return@use
+                    }
+                    if (NodeUriParser.normalizeToClashYaml(body).isSuccess) {
+                        return FetchResult(
+                            body = body,
+                            userInfoHeader = response.header("Subscription-Userinfo"),
+                            contentDisposition = response.header("Content-Disposition")
+                        )
+                    } else {
+                        lastError = "订阅返回内容无法解析为 Clash 配置或节点列表"
+                    }
                 }
-                val body = response.body?.string().orEmpty()
-                if (body.isBlank()) error("订阅内容为空")
-
-                val parsed = NodeUriParser.normalizeToClashYaml(body).getOrThrow()
-                getConfigFile(profile).writeText(parsed.yaml)
-                val userInfo = parseSubscriptionUserInfo(response.header("Subscription-Userinfo"))
-                val updatedItem = profile.copy(
-                    updatedAt = System.currentTimeMillis(),
-                    uploadBytes = userInfo.upload,
-                    downloadBytes = userInfo.download,
-                    totalBytes = userInfo.total,
-                    expireTimestamp = userInfo.expire,
-                    nodeCount = parsed.nodeCount
-                )
-                updateItem(updatedItem)
-                updatedItem
+            } catch (e: Exception) {
+                lastError = "网络请求失败: ${e.message}"
             }
         }
+        error(lastError)
     }
 
     suspend fun importLocalYaml(name: String, yamlContent: String): Result<ProfileItem> = withContext(Dispatchers.IO) {

@@ -2,6 +2,7 @@ package com.clash.android.data.parser
 
 import android.net.Uri
 import android.util.Base64
+import com.clash.android.data.model.ProxyGroup
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -83,11 +84,10 @@ object NodeUriParser {
         return hasProxiesKey || hasOtherClashKey
     }
 
-    private fun estimateYamlProxyCount(yaml: String): Int {
-        // Count entries under `proxies:` block (lines starting with `  - {` or `  - name:`)
+    fun extractPreviewProxyGroups(yaml: String): List<ProxyGroup> {
+        val nodeNames = mutableListOf<String>()
         val lines = yaml.lines()
         var inProxies = false
-        var count = 0
         for (line in lines) {
             val trimmed = line.trim()
             if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
@@ -95,11 +95,29 @@ object NodeUriParser {
                 inProxies = trimmed.startsWith("proxies:")
                 continue
             }
-            if (inProxies && (trimmed.startsWith("- {") || trimmed.startsWith("- name:") || trimmed.startsWith("-  name:"))) {
-                count++
+            if (!inProxies) continue
+            // Match `- name: "Foo"` or `- { name: "Foo", ... }`
+            val match = Regex("""name\s*:\s*["']?([^"',}\r\n]+)["']?""").find(trimmed)
+            if (match != null && (trimmed.startsWith("-") || trimmed.startsWith("name:"))) {
+                val n = match.groupValues[1].trim()
+                if (n.isNotEmpty() && n !in nodeNames) {
+                    nodeNames.add(n)
+                }
             }
         }
-        return count
+        if (nodeNames.isEmpty()) return emptyList()
+        return listOf(
+            ProxyGroup(
+                name = "当前配置节点（${nodeNames.size}）",
+                type = "Preview",
+                now = nodeNames.first(),
+                all = nodeNames
+            )
+        )
+    }
+
+    private fun estimateYamlProxyCount(yaml: String): Int {
+        return extractPreviewProxyGroups(yaml).firstOrNull()?.all?.size ?: 0
     }
 
     private fun extractUriLines(text: String): List<String> {

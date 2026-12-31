@@ -87,6 +87,7 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
     val vpnState by vm.vpnState.collectAsStateWithLifecycle()
     val traffic by vm.traffic.collectAsStateWithLifecycle()
     val proxyGroups by vm.proxyGroups.collectAsStateWithLifecycle()
+    val previewGroups by vm.previewGroups.collectAsStateWithLifecycle()
     val connectedSinceMs by vm.connectedSinceMs.collectAsStateWithLifecycle()
     val lastError by vm.lastError.collectAsStateWithLifecycle()
     val testingGroup by vm.testingGroup.collectAsStateWithLifecycle()
@@ -162,10 +163,12 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
                     ProxiesScreen(
                         vpnState = vpnState,
                         proxyGroups = proxyGroups,
+                        previewGroups = previewGroups,
                         testingGroup = testingGroup,
                         onRefresh = vm::refreshProxies,
                         onSelectProxy = vm::selectProxy,
-                        onTestLatency = vm::testGroupLatency
+                        onTestLatency = vm::testGroupLatency,
+                        onImportSingleNodes = vm::importSingleNodes
                     )
                 }
 
