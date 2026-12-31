@@ -33,6 +33,13 @@ object VpnController {
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
+    private val _isUiForeground = MutableStateFlow(false)
+    val isUiForeground: StateFlow<Boolean> = _isUiForeground.asStateFlow()
+
+    fun setUiForeground(foreground: Boolean) {
+        _isUiForeground.value = foreground
+    }
+
     internal fun updateState(state: VpnState) {
         _vpnState.value = state
         when (state) {

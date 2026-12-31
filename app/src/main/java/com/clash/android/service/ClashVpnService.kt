@@ -25,6 +25,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
@@ -202,9 +203,13 @@ class ClashVpnService : VpnService() {
     private fun startTrafficPolling() {
         statsJob?.cancel()
         statsJob = serviceScope.launch {
-            while (isActive && VpnController.vpnState.value == VpnState.RUNNING) {
-                VpnController.updateTraffic(MihomoBridge.getTraffic())
-                delay(1000L)
+            // Only poll traffic stats while the app UI is visible in foreground (zero wakeups when screen is off)
+            VpnController.isUiForeground.collectLatest { isForeground ->
+                if (!isForeground) return@collectLatest
+                while (isActive && VpnController.vpnState.value == VpnState.RUNNING) {
+                    VpnController.updateTraffic(MihomoBridge.getTraffic())
+                    delay(1000L)
+                }
             }
         }
     }

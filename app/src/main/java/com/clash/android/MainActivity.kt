@@ -40,6 +40,7 @@ import com.clash.android.ui.screens.ProfilesScreen
 import com.clash.android.ui.screens.ProxiesScreen
 import com.clash.android.ui.screens.SettingsScreen
 import com.clash.android.ui.screens.SpeedTestScreen
+import com.clash.android.service.VpnController
 import com.clash.android.ui.theme.ClashTheme
 
 private enum class TopTab(val route: String, val label: String, val icon: ImageVector) {
@@ -66,6 +67,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             ClashRoot()
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        VpnController.setUiForeground(true)
+    }
+
+    override fun onStop() {
+        VpnController.setUiForeground(false)
+        super.onStop()
     }
 }
 
