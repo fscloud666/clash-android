@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -130,7 +131,7 @@ fun PerAppProxyScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("分应用代理")
+                        Text("应用分流")
                         Text(
                             text = "已选 ${settings.selectedPackages.size} 个应用" +
                                 if (vpnState == VpnState.RUNNING) " · 修改后重连生效" else "",
@@ -166,14 +167,9 @@ fun PerAppProxyScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "启用分应用代理",
+                                text = "启用应用分流",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = settings.perAppMode.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(
@@ -191,11 +187,55 @@ fun PerAppProxyScreen(
                                 onClick = { onModeChange(mode) },
                                 shape = SegmentedButtonDefaults.itemShape(idx, PerAppProxyMode.entries.size),
                                 label = {
-                                    Text(
-                                        text = if (mode == PerAppProxyMode.BYPASS) "黑名单（绕过）" else "白名单（仅代理）",
-                                        maxLines = 1
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = if (mode == PerAppProxyMode.BYPASS) "黑名单模式" else "白名单模式",
+                                            maxLines = 1
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.ErrorOutline,
+                                            contentDescription = "模式说明",
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
                                 }
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .padding(top = 1.dp)
+                                    .size(16.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (settings.perAppMode == PerAppProxyMode.BYPASS) {
+                                    "黑名单模式：下方勾选的应用将绕过代理（直接连接），未勾选的应用正常走代理。"
+                                } else {
+                                    "白名单模式：仅下方勾选的应用走代理，未勾选的应用全部绕过代理（直接连接）。"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }

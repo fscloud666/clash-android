@@ -1,6 +1,7 @@
 package com.clash.android.core
 
 import com.clash.android.data.model.DiagResult
+import com.clash.android.data.model.LeafNode
 import com.clash.android.data.model.ProxyGroup
 import com.clash.android.data.model.TrafficStats
 import kotlinx.serialization.json.Json
@@ -151,9 +152,26 @@ object MihomoBridge {
         }.getOrDefault(emptyList())
     }
 
+    fun getAllNodes(): List<LeafNode> {
+        val cls = coreClass ?: return emptyList()
+        return runCatching {
+            val raw = cls.getMethod("getAllNodesJSON").invoke(null) as? String ?: "[]"
+            json.decodeFromString<List<LeafNode>>(raw)
+        }.getOrDefault(emptyList())
+    }
+
+    fun selectMainNode(nodeName: String): Result<Unit> {
+        val cls = coreClass ?: return Result.success(Unit)
+        return invokeCatching {
+            cls.getMethod("selectMainNode", String::class.java)
+                .invoke(null, nodeName)
+            Unit
+        }
+    }
+
     fun selectProxy(groupName: String, proxyName: String): Result<Unit> {
         val cls = coreClass ?: return Result.success(Unit)
-        return runCatching {
+        return invokeCatching {
             cls.getMethod("selectProxy", String::class.java, String::class.java)
                 .invoke(null, groupName, proxyName)
             Unit
@@ -163,7 +181,7 @@ object MihomoBridge {
     fun urlTest(
         groupName: String,
         testUrl: String = "https://www.gstatic.com/generate_204",
-        timeoutMs: Int = 3500
+        timeoutMs: Int = 5000
     ): Result<Map<String, Int>> {
         val cls = coreClass ?: return Result.success(emptyMap())
         return invokeCatching {
@@ -179,7 +197,7 @@ object MihomoBridge {
 
     fun urlTestAll(
         testUrl: String = "https://www.gstatic.com/generate_204",
-        timeoutMs: Int = 3500
+        timeoutMs: Int = 5000
     ): Result<Map<String, Int>> {
         val cls = coreClass ?: return Result.success(emptyMap())
         return invokeCatching {

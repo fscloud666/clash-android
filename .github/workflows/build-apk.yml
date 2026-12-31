@@ -60,7 +60,7 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Build & Sign Official Release APK (v1.0)
+      - name: Build & Sign Official Release APK (v1.1)
         run: |
           gradle assembleRelease
           mkdir -p dist
@@ -78,35 +78,34 @@ jobs:
             --ks-key-alias clash \
             --ks-pass pass:clash123456 \
             --key-pass pass:clash123456 \
-            --out dist/Clash-v1.0.apk \
+            --out dist/Clash-v1.1.apk \
             dist/Clash-aligned.apk
           rm -f dist/Clash-aligned.apk
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Clash-v1.0-apk
-          path: dist/Clash-v1.0.apk
+          name: Clash-v1.1-apk
+          path: dist/Clash-v1.1.apk
 
-      - name: Publish Official v1.0 Release
+      - name: Publish Official v1.1 Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0
-          name: Clash v1.0
+          tag_name: v1.1
+          name: Clash v1.1
           body: |
-            一款轻量、干净的 Android 规则代理客户端，无广告、无多余追踪组件，专注把日常代理与分流体验做好。
+            Clash Android 正式版 v1.1 更新，进一步精简交互并修复规则分流与测速核心问题。
 
             ### 工作原理简述
-            通过 Android 系统 `VpnService` 建立虚拟 TUN 网卡拦截本机流量，借助用户态 `gVisor` 协议栈将数据包交给内嵌的 `mihomo` 核心进行规则分流与多协议转发；出站连接通过 `VpnService.protect` 绕过隧道避免回环，并配合本地 `fake-ip` DNS 机制和内置离线地理库（Country / ASN / GeoIP / GeoSite）完成快速解析与分流。
+            通过 Android 系统 `VpnService` 建立虚拟 TUN 网卡拦截本机流量，借助用户态 `gVisor` 协议栈将数据包交给内嵌的 `mihomo` 核心进行规则分流与多协议转发；出站连接通过 `VpnService.protect` 绕过隧道避免回环，并配合本地 `fake-ip` DNS 与内置离线地理库（Country / ASN / GeoIP / GeoSite）完成快速解析与分流。
 
-            ### v1.0 主要功能
-            - **极速热启动**：应用打开时自动预热内核与当前配置，开关切换无需重复冷加载。
-            - **策略组与测速**：按 YAML 原顺序纵向折叠展示策略组，支持全隧道 HTTP 204 延迟测试（兼容 HY2 / Hysteria2、VLESS、VMess、SS、Trojan、TUIC 等协议）与单节点链接直接导入。
-            - **网络检测与测速**：首页内置域名连通性与分流命中诊断，以及基于 Speedtest.net 最近机房的 4 线程并发下载/上传带宽与延迟测速。
-            - **分应用代理**：支持黑白名单模式、隐藏系统应用、实时搜索、已选置顶与批量选择。
-            - **网络共享与后台体验**：支持局域网混合代理端口及账号密码鉴权、系统下拉快捷磁贴、系统级始终开启 VPN、开机自启与静默隐藏通知栏。
+            ### v1.1 主要更新
+            - **全新极简首页**：首页 2×2 卡片精简为「下载 / 上传 / 节点分流 / 应用分流」，移除冗余带宽测速模块，界面更清爽。
+            - **「全部节点」平铺页**：「节点」页改为直接平铺展示配置内所有真实节点，支持一键全测、按延迟排序、添加单节点与点击即切换主出口。
+            - **「节点分流」与规则修复**：首页「节点分流」按 YAML 原顺序管理各策略组，右上角内置「域名检测」；修复远程 `rule-providers` 规则集启动时未拉取导致规则落入漏网之鱼的问题，并支持嵌套策略组递归测速。
+            - **「应用分流」逻辑优化**：黑白名单切换新增清晰模式逻辑提示，继续支持隐藏系统应用、仅看已选、实时搜索与批量勾选。
 
-            直接下载下方 **`Clash-v1.0.apk`** 即可安装使用（如之前装过测试版，建议先卸载旧测试版再安装正式版）。
+            直接下载下方 **`Clash-v1.1.apk`** 安装即可（如遇到签名冲突提示，卸载旧版后重新安装即可）。
           prerelease: false
           make_latest: true
-          files: dist/Clash-v1.0.apk
+          files: dist/Clash-v1.1.apk

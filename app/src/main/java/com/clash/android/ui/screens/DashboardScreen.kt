@@ -18,11 +18,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AltRoute
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.NetworkCheck
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.clash.android.core.MihomoBridge
 import com.clash.android.data.model.AppSettings
+import com.clash.android.data.model.LeafNode
 import com.clash.android.data.model.ProfileItem
 import com.clash.android.data.model.ProxyMode
 import com.clash.android.data.model.TrafficStats
@@ -65,11 +67,12 @@ fun DashboardScreen(
     connectedSinceMs: Long,
     settings: AppSettings,
     activeProfile: ProfileItem?,
+    activeNode: LeafNode?,
     lastError: String?,
     onToggleVpn: () -> Unit,
     onSelectMode: (ProxyMode) -> Unit,
-    onOpenNetworkDiag: () -> Unit,
-    onOpenSpeedTest: () -> Unit,
+    onOpenNodeRouting: () -> Unit,
+    onOpenAppRouting: () -> Unit,
     onDismissError: () -> Unit
 ) {
     val isRunning = vpnState == VpnState.RUNNING
@@ -214,8 +217,10 @@ fun DashboardScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 val sub = if (isRunning) {
-                    val profileName = activeProfile?.name?.let { " · $it" }.orEmpty()
-                    FormatUtils.formatDuration(elapsedMs) + profileName
+                    val nodeHint = activeNode?.let { n ->
+                        if (n.delay in 1..64999) "${n.name} · ${n.delay} ms" else n.name
+                    }
+                    nodeHint ?: (FormatUtils.formatDuration(elapsedMs) + activeProfile?.name?.let { " · $it" }.orEmpty())
                 } else {
                     activeProfile?.name ?: "尚未选择配置文件"
                 }
@@ -265,26 +270,22 @@ fun DashboardScreen(
             )
         }
 
-        // Two Symmetrical Tool Cards (identical size & layout to Traffic cards above -> uniform 2x2 grid)
+        // Two Minimalist Routing Cards (identical 104dp height to Traffic cards above -> uniform 2x2 grid)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            ToolActionCard(
+            SimpleRoutingCard(
                 modifier = Modifier.weight(1f),
-                icon = Icons.Rounded.NetworkCheck,
-                tag = "工具",
-                title = "网络检测",
-                subtitle = "连通与分流诊断",
-                onClick = onOpenNetworkDiag
+                icon = Icons.Rounded.AltRoute,
+                title = "节点分流",
+                onClick = onOpenNodeRouting
             )
-            ToolActionCard(
+            SimpleRoutingCard(
                 modifier = Modifier.weight(1f),
-                icon = Icons.Rounded.Speed,
-                tag = "带宽",
-                title = "网络测速",
-                subtitle = "Speedtest 测速",
-                onClick = onOpenSpeedTest
+                icon = Icons.Rounded.Apps,
+                title = "应用分流",
+                onClick = onOpenAppRouting
             )
         }
     }
@@ -345,12 +346,10 @@ private fun TrafficCard(
 }
 
 @Composable
-private fun ToolActionCard(
+private fun SimpleRoutingCard(
     modifier: Modifier = Modifier,
     icon: ImageVector,
-    tag: String,
     title: String,
-    subtitle: String,
     onClick: () -> Unit
 ) {
     Card(
@@ -367,37 +366,41 @@ private fun ToolActionCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                ) {
+                    Box(
+                        modifier = Modifier.size(32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
                 Icon(
-                    imageVector = icon,
+                    imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = tag,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

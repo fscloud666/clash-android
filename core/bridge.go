@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -18,7 +19,9 @@ import (
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/component/profile/cachefile"
+	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/constant/provider"
 	"github.com/metacubex/mihomo/hub"
 	LC "github.com/metacubex/mihomo/listener/config"
 	"github.com/metacubex/mihomo/listener/sing_tun"
@@ -36,19 +39,28 @@ type SocketProtector interface {
 }
 
 var (
-	mu           sync.Mutex
-	protectorMu  sync.RWMutex
-	running      bool
-	coreLoaded   bool
-	loadedCfgKey string
-	protector    SocketProtector
-	tunListener  *sing_tun.Listener
-	groupOrder   map[string]int
-	allowLanCfg  bool
-	lanPortCfg   int = 7890
-	lanUserCfg   string
-	lanPassCfg   string
+	mu                    sync.Mutex
+	protectorMu           sync.RWMutex
+	running               bool
+	coreLoaded            bool
+	loadedCfgKey          string
+	protector             SocketProtector
+	tunListener           *sing_tun.Listener
+	groupOrder            map[string]int
+	proxyOrder            map[string]int
+	allowLanCfg           bool
+	lanPortCfg            int = 7890
+	lanUserCfg            string
+	lanPassCfg            string
+	updatingRuleProviders atomic.Bool
 )
+
+type LeafNodeDTO struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Delay    uint16 `json:"delay"`
+	Selected bool   `json:"selected"`
+}
 
 type ProxyGroupDTO struct {
 	Name   string            `json:"name"`
@@ -165,7 +177,34 @@ func Start(homeDir string, configPath string, tunFd int32) error {
 	}
 
 	running = true
+	go refreshEmptyRuleProviders()
 	return nil
+}
+
+// refreshEmptyRuleProviders fetches any remote HTTP rule-providers that failed to download
+// during offline/China-5G WarmUp (Count() == 0), now that the VPN tunnel is active.
+func refreshEmptyRuleProviders() {
+	if !updatingRuleProviders.CompareAndSwap(false, true) {
+		return
+	}
+	defer updatingRuleProviders.Store(false)
+
+	time.Sleep(1200 * time.Millisecond)
+	rps := tunnel.RuleProviders()
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for _, rp := range rps {
+		if rp.VehicleType() == provider.HTTP && rp.Count() == 0 {
+			wg.Add(1)
+			go func(p provider.RuleProvider) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				_ = p.Update()
+			}(rp)
+		}
+	}
+	wg.Wait()
 }
 
 // Stop detaches the TUN listener while keeping the parsed mihomo core warm in memory for instant re-connect.
@@ -311,6 +350,213 @@ func GetProxiesJSON() string {
 	return string(data)
 }
 
+// resolveActiveLeaf follows nested group selections down to the actual physical leaf node.
+func resolveActiveLeaf(proxies map[string]constant.Proxy, startName string) string {
+	curr := startName
+	visited := make(map[string]bool)
+	for curr != "" && !visited[curr] {
+		visited[curr] = true
+		p, ok := proxies[curr]
+		if !ok {
+			break
+		}
+		if !isBuiltinOrGroup(p) {
+			return curr
+		}
+		rawBytes, err := json.Marshal(p)
+		if err != nil {
+			break
+		}
+		var parsed rawProxyJSON
+		if err := json.Unmarshal(rawBytes, &parsed); err != nil || parsed.Now == "" {
+			break
+		}
+		curr = parsed.Now
+	}
+	return curr
+}
+
+// GetAllNodesJSON returns a flat list of all physical leaf proxy nodes in YAML order,
+// marking the currently active primary outbound node as selected.
+func GetAllNodesJSON() string {
+	proxies := tunnel.ProxiesWithProviders()
+
+	mu.Lock()
+	gOrder := groupOrder
+	pOrder := proxyOrder
+	mu.Unlock()
+
+	// Determine the primary active leaf node
+	activeLeaf := ""
+	if tunnel.Mode() == tunnel.Global {
+		activeLeaf = resolveActiveLeaf(proxies, "GLOBAL")
+	} else {
+		// Find first Selector group in YAML order
+		type orderedGroup struct {
+			name string
+			idx  int
+		}
+		ordered := make([]orderedGroup, 0)
+		for name, p := range proxies {
+			if name == "GLOBAL" {
+				continue
+			}
+			if p.Type() == constant.Selector {
+				idx, ok := gOrder[name]
+				if !ok {
+					idx = 100000
+				}
+				ordered = append(ordered, orderedGroup{name: name, idx: idx})
+			}
+		}
+		sort.Slice(ordered, func(i, j int) bool {
+			if ordered[i].idx != ordered[j].idx {
+				return ordered[i].idx < ordered[j].idx
+			}
+			return ordered[i].name < ordered[j].name
+		})
+		if len(ordered) > 0 {
+			activeLeaf = resolveActiveLeaf(proxies, ordered[0].name)
+		}
+	}
+
+	nodes := make([]LeafNodeDTO, 0)
+	for name, p := range proxies {
+		if isBuiltinOrGroup(p) {
+			continue
+		}
+		nodes = append(nodes, LeafNodeDTO{
+			Name:     name,
+			Type:     p.Type().String(),
+			Delay:    readNodeDelay(proxies, name, 0),
+			Selected: name == activeLeaf,
+		})
+	}
+
+	sort.Slice(nodes, func(i, j int) bool {
+		idxI, okI := pOrder[nodes[i].Name]
+		idxJ, okJ := pOrder[nodes[j].Name]
+		if okI && okJ {
+			return idxI < idxJ
+		}
+		if okI != okJ {
+			return okI
+		}
+		return nodes[i].Name < nodes[j].Name
+	})
+
+	data, err := json.Marshal(nodes)
+	if err != nil {
+		return "[]"
+	}
+	return string(data)
+}
+
+// SelectMainNode selects a physical leaf node from the flat "All Nodes" page,
+// automatically updating the primary Selector chain (and GLOBAL) so traffic routes through it immediately.
+func SelectMainNode(nodeName string) error {
+	proxies := tunnel.ProxiesWithProviders()
+	if _, ok := proxies[nodeName]; !ok {
+		return fmt.Errorf("未找到节点: %s", nodeName)
+	}
+
+	mu.Lock()
+	gOrder := groupOrder
+	mu.Unlock()
+
+	type selInfo struct {
+		name string
+		idx  int
+		all  []string
+		sel  *outboundgroup.Selector
+	}
+	selectors := make([]selInfo, 0)
+	for name, p := range proxies {
+		if name == "GLOBAL" {
+			continue
+		}
+		wrapper, ok := p.(*adapter.Proxy)
+		if !ok {
+			continue
+		}
+		sel, ok := wrapper.ProxyAdapter.(*outboundgroup.Selector)
+		if !ok {
+			continue
+		}
+		rawBytes, err := json.Marshal(p)
+		if err != nil {
+			continue
+		}
+		var parsed rawProxyJSON
+		if err := json.Unmarshal(rawBytes, &parsed); err != nil {
+			continue
+		}
+		idx, ok := gOrder[name]
+		if !ok {
+			idx = 100000
+		}
+		selectors = append(selectors, selInfo{name: name, idx: idx, all: parsed.All, sel: sel})
+	}
+
+	sort.Slice(selectors, func(i, j int) bool {
+		if selectors[i].idx != selectors[j].idx {
+			return selectors[i].idx < selectors[j].idx
+		}
+		return selectors[i].name < selectors[j].name
+	})
+
+	containsStr := func(list []string, target string) bool {
+		for _, item := range list {
+			if item == target {
+				return true
+			}
+		}
+		return false
+	}
+
+	// 1. Find the first Selector group in YAML order that directly contains nodeName
+	var matchedGroup *selInfo
+	for i := range selectors {
+		if containsStr(selectors[i].all, nodeName) {
+			matchedGroup = &selectors[i]
+			break
+		}
+	}
+
+	updated := false
+	if matchedGroup != nil {
+		if err := matchedGroup.sel.Set(nodeName); err == nil {
+			cachefile.Cache().SetSelected(matchedGroup.name, nodeName)
+			updated = true
+		}
+		// If the top-most Selector group doesn't directly contain nodeName, point it to matchedGroup
+		if len(selectors) > 0 && selectors[0].name != matchedGroup.name {
+			if containsStr(selectors[0].all, matchedGroup.name) {
+				if err := selectors[0].sel.Set(matchedGroup.name); err == nil {
+					cachefile.Cache().SetSelected(selectors[0].name, matchedGroup.name)
+				}
+			}
+		}
+	}
+
+	// 2. Also update GLOBAL so Global mode uses the selected node too
+	if gProxy, ok := proxies["GLOBAL"]; ok {
+		if wrapper, ok := gProxy.(*adapter.Proxy); ok {
+			if sel, ok := wrapper.ProxyAdapter.(*outboundgroup.Selector); ok {
+				if err := sel.Set(nodeName); err == nil {
+					cachefile.Cache().SetSelected("GLOBAL", nodeName)
+					updated = true
+				}
+			}
+		}
+	}
+
+	if !updated {
+		return fmt.Errorf("当前配置没有可手动切换的策略组包含节点: %s", nodeName)
+	}
+	return nil
+}
+
 // SelectProxy changes the selected node inside a Selector proxy group and persists the selection.
 func SelectProxy(groupName string, proxyName string) error {
 	proxies := tunnel.ProxiesWithProviders()
@@ -336,13 +582,52 @@ func SelectProxy(groupName string, proxyName string) error {
 	return nil
 }
 
-// UrlTest concurrently tests all leaf nodes inside a single group and returns nodeName -> delay(ms).
+// collectLeafNodes recursively gathers unique physical leaf nodes from a list of node/group names.
+func collectLeafNodes(
+	proxies map[string]constant.Proxy,
+	names []string,
+	seenNodes map[string]bool,
+	seenGroups map[string]bool,
+	out *[]constant.Proxy,
+	depth int,
+) {
+	if depth > 4 {
+		return
+	}
+	for _, name := range names {
+		node, exists := proxies[name]
+		if !exists {
+			continue
+		}
+		if !isBuiltinOrGroup(node) {
+			if !seenNodes[name] {
+				seenNodes[name] = true
+				*out = append(*out, node)
+			}
+			continue
+		}
+		if seenGroups[name] {
+			continue
+		}
+		seenGroups[name] = true
+		rawBytes, err := json.Marshal(node)
+		if err != nil {
+			continue
+		}
+		var parsed rawProxyJSON
+		if err := json.Unmarshal(rawBytes, &parsed); err == nil && len(parsed.All) > 0 {
+			collectLeafNodes(proxies, parsed.All, seenNodes, seenGroups, out, depth+1)
+		}
+	}
+}
+
+// UrlTest concurrently tests all leaf nodes (including through nested groups) inside a single group.
 func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) {
 	if testURL == "" {
 		testURL = defaultTestURL
 	}
 	if timeoutMs <= 0 {
-		timeoutMs = 3500
+		timeoutMs = 5000
 	}
 
 	proxies := tunnel.ProxiesWithProviders()
@@ -361,18 +646,9 @@ func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) 
 	}
 
 	targets := make([]constant.Proxy, 0, len(parsed.All))
-	seen := make(map[string]bool)
-	for _, nodeName := range parsed.All {
-		if seen[nodeName] {
-			continue
-		}
-		node, exists := proxies[nodeName]
-		if !exists || isBuiltinOrGroup(node) {
-			continue
-		}
-		seen[nodeName] = true
-		targets = append(targets, node)
-	}
+	seenNodes := make(map[string]bool)
+	seenGroups := map[string]bool{groupName: true}
+	collectLeafNodes(proxies, parsed.All, seenNodes, seenGroups, &targets, 0)
 
 	return runBatchUrlTest(targets, testURL, timeoutMs)
 }
@@ -384,7 +660,7 @@ func UrlTestAll(testURL string, timeoutMs int32) (string, error) {
 		testURL = defaultTestURL
 	}
 	if timeoutMs <= 0 {
-		timeoutMs = 3500
+		timeoutMs = 5000
 	}
 
 	proxies := tunnel.ProxiesWithProviders()
@@ -475,6 +751,13 @@ func DiagnoseDomainJSON(rawDomain string, timeoutMs int32) string {
 			NetWork: constant.TCP,
 		}
 		for _, r := range tunnel.Rules() {
+			if r.ShouldResolveIP() && !metadata.DstIP.IsValid() {
+				resolveCtx, resolveCancel := context.WithTimeout(context.Background(), 2*time.Second)
+				if ip, err := resolver.ResolveIP(resolveCtx, domain); err == nil && ip.IsValid() {
+					metadata.DstIP = ip
+				}
+				resolveCancel()
+			}
 			if ok, adapterName := r.Match(metadata); ok {
 				if r.Payload() != "" {
 					matchedRule = fmt.Sprintf("%s,%s", r.RuleType().String(), r.Payload())
@@ -593,11 +876,12 @@ func ensureConfigLoadedLocked(homeDir string, configPath string) error {
 	constant.SetHomeDir(homeDir)
 	constant.SetConfig(configPath)
 
-	patchedCfg, orderMap, err := patchAndroidConfig(rawCfg)
+	patchedCfg, gOrderMap, pOrderMap, err := patchAndroidConfig(rawCfg)
 	if err != nil {
 		return fmt.Errorf("patch config: %w", err)
 	}
-	groupOrder = orderMap
+	groupOrder = gOrderMap
+	proxyOrder = pOrderMap
 
 	if err := hub.Parse(patchedCfg); err != nil {
 		return fmt.Errorf("mihomo parse/start failed: %w", err)
@@ -608,20 +892,31 @@ func ensureConfigLoadedLocked(homeDir string, configPath string) error {
 	return nil
 }
 
-// patchAndroidConfig extracts the original YAML proxy-groups order, disables YAML-side TUN,
+// patchAndroidConfig extracts the original YAML proxy-groups & proxies order, disables YAML-side TUN,
 // ensures fast domestic bootstrap DNS, enables unified-delay, and applies LAN sharing settings.
-func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, error) {
+func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, map[string]int, error) {
 	cfg := make(map[string]any)
 	if err := yaml.Unmarshal(rawYAML, &cfg); err != nil {
-		return nil, nil, fmt.Errorf("YAML 格式无效: %w", err)
+		return nil, nil, nil, fmt.Errorf("YAML 格式无效: %w", err)
 	}
 
-	orderMap := make(map[string]int)
+	gOrderMap := make(map[string]int)
 	if rawGroups, ok := cfg["proxy-groups"].([]any); ok {
 		for idx, item := range rawGroups {
 			if m, ok := item.(map[string]any); ok {
 				if name, ok := m["name"].(string); ok && name != "" {
-					orderMap[name] = idx
+					gOrderMap[name] = idx
+				}
+			}
+		}
+	}
+
+	pOrderMap := make(map[string]int)
+	if rawProxies, ok := cfg["proxies"].([]any); ok {
+		for idx, item := range rawProxies {
+			if m, ok := item.(map[string]any); ok {
+				if name, ok := m["name"].(string); ok && name != "" {
+					pOrderMap[name] = idx
 				}
 			}
 		}
@@ -672,7 +967,7 @@ func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, error) {
 
 	out, err := yaml.Marshal(cfg)
 	if err != nil {
-		return nil, nil, fmt.Errorf("marshal patched YAML: %w", err)
+		return nil, nil, nil, fmt.Errorf("marshal patched YAML: %w", err)
 	}
-	return out, orderMap, nil
+	return out, gOrderMap, pOrderMap, nil
 }

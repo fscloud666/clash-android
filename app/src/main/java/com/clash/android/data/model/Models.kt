@@ -55,6 +55,14 @@ data class ProxyGroup(
 )
 
 @Serializable
+data class LeafNode(
+    val name: String,
+    val type: String = "",
+    val delay: Int = 0,
+    val selected: Boolean = false
+)
+
+@Serializable
 data class TrafficStats(
     val up: Long = 0L,
     val down: Long = 0L,

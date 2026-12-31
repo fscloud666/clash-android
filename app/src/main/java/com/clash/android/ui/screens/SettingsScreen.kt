@@ -93,7 +93,7 @@ fun SettingsScreen(
             Column(modifier = Modifier.padding(vertical = 4.dp)) {
                 SettingsEntryRow(
                     icon = Icons.Rounded.Apps,
-                    title = "分应用代理",
+                    title = "应用分流",
                     subtitle = perAppDesc,
                     onClick = onOpenPerAppProxy
                 )

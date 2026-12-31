@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.VpnService
 import androidx.core.content.ContextCompat
 import com.clash.android.core.MihomoBridge
+import com.clash.android.data.model.LeafNode
 import com.clash.android.data.model.ProxyGroup
 import com.clash.android.data.model.ProxyMode
 import com.clash.android.data.model.TrafficStats
@@ -26,6 +27,9 @@ object VpnController {
 
     private val _proxyGroups = MutableStateFlow<List<ProxyGroup>>(emptyList())
     val proxyGroups: StateFlow<List<ProxyGroup>> = _proxyGroups.asStateFlow()
+
+    private val _allNodes = MutableStateFlow<List<LeafNode>>(emptyList())
+    val allNodes: StateFlow<List<LeafNode>> = _allNodes.asStateFlow()
 
     private val _connectedSinceMs = MutableStateFlow(0L)
     val connectedSinceMs: StateFlow<Long> = _connectedSinceMs.asStateFlow()
@@ -62,6 +66,10 @@ object VpnController {
 
     internal fun updateProxyGroups(groups: List<ProxyGroup>) {
         _proxyGroups.value = groups
+    }
+
+    internal fun updateAllNodes(nodes: List<LeafNode>) {
+        _allNodes.value = nodes
     }
 
     internal fun reportError(message: String?) {
@@ -110,7 +118,16 @@ object VpnController {
     fun refreshProxies() {
         if (_vpnState.value == VpnState.RUNNING) {
             _proxyGroups.value = MihomoBridge.getProxies()
+            _allNodes.value = MihomoBridge.getAllNodes()
         }
+    }
+
+    fun selectMainNode(nodeName: String): Result<Unit> {
+        val res = MihomoBridge.selectMainNode(nodeName)
+        if (res.isSuccess) {
+            refreshProxies()
+        }
+        return res
     }
 
     fun selectProxy(groupName: String, proxyName: String): Result<Unit> {

@@ -2,6 +2,7 @@ package com.clash.android.data.parser
 
 import android.net.Uri
 import android.util.Base64
+import com.clash.android.data.model.LeafNode
 import com.clash.android.data.model.ProxyGroup
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -84,27 +85,50 @@ object NodeUriParser {
         return hasProxiesKey || hasOtherClashKey
     }
 
-    fun extractPreviewProxyGroups(yaml: String): List<ProxyGroup> {
-        val nodeNames = mutableListOf<String>()
+    fun extractPreviewNodes(yaml: String): List<LeafNode> {
+        val nodes = mutableListOf<LeafNode>()
+        val seen = mutableSetOf<String>()
         val lines = yaml.lines()
         var inProxies = false
+        var currentName: String? = null
+        var currentType = ""
+
+        fun flush() {
+            val n = currentName
+            if (!n.isNullOrBlank() && seen.add(n)) {
+                nodes.add(LeafNode(name = n, type = currentType, delay = 0, selected = nodes.isEmpty()))
+            }
+            currentName = null
+            currentType = ""
+        }
+
         for (line in lines) {
             val trimmed = line.trim()
             if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
             if (!line.startsWith(" ") && !line.startsWith("\t") && trimmed.endsWith(":")) {
+                flush()
                 inProxies = trimmed.startsWith("proxies:")
                 continue
             }
             if (!inProxies) continue
-            // Match `- name: "Foo"` or `- { name: "Foo", ... }`
-            val match = Regex("""name\s*:\s*["']?([^"',}\r\n]+)["']?""").find(trimmed)
-            if (match != null && (trimmed.startsWith("-") || trimmed.startsWith("name:"))) {
-                val n = match.groupValues[1].trim()
-                if (n.isNotEmpty() && n !in nodeNames) {
-                    nodeNames.add(n)
-                }
+            if (trimmed.startsWith("-")) {
+                flush()
+            }
+            val nameMatch = Regex("""name\s*:\s*["']?([^"',}\r\n]+)["']?""").find(trimmed)
+            if (nameMatch != null) {
+                currentName = nameMatch.groupValues[1].trim()
+            }
+            val typeMatch = Regex("""type\s*:\s*["']?([^"',}\r\n]+)["']?""").find(trimmed)
+            if (typeMatch != null) {
+                currentType = typeMatch.groupValues[1].trim()
             }
         }
+        flush()
+        return nodes
+    }
+
+    fun extractPreviewProxyGroups(yaml: String): List<ProxyGroup> {
+        val nodeNames = extractPreviewNodes(yaml).map { it.name }
         if (nodeNames.isEmpty()) return emptyList()
         return listOf(
             ProxyGroup(

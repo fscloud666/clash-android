@@ -35,11 +35,11 @@ import com.clash.android.ui.screens.AlwaysOnSettingsScreen
 import com.clash.android.ui.screens.DashboardScreen
 import com.clash.android.ui.screens.NetworkDiagScreen
 import com.clash.android.ui.screens.NetworkShareScreen
+import com.clash.android.ui.screens.NodeRoutingScreen
 import com.clash.android.ui.screens.PerAppProxyScreen
 import com.clash.android.ui.screens.ProfilesScreen
 import com.clash.android.ui.screens.ProxiesScreen
 import com.clash.android.ui.screens.SettingsScreen
-import com.clash.android.ui.screens.SpeedTestScreen
 import com.clash.android.service.VpnController
 import com.clash.android.ui.theme.ClashTheme
 
@@ -50,11 +50,11 @@ private enum class TopTab(val route: String, val label: String, val icon: ImageV
     SETTINGS("settings", "设置", Icons.Rounded.Settings)
 }
 
+private const val ROUTE_NODE_ROUTING = "node_routing"
 private const val ROUTE_PER_APP_PROXY = "per_app_proxy"
 private const val ROUTE_NETWORK_SHARE = "network_share"
 private const val ROUTE_ALWAYS_ON = "always_on"
 private const val ROUTE_NETWORK_DIAG = "network_diag"
-private const val ROUTE_SPEED_TEST = "speed_test"
 
 private val TOP_ROUTES = TopTab.entries.map { it.route }.toSet()
 
@@ -88,6 +88,8 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
     val traffic by vm.traffic.collectAsStateWithLifecycle()
     val proxyGroups by vm.proxyGroups.collectAsStateWithLifecycle()
     val previewGroups by vm.previewGroups.collectAsStateWithLifecycle()
+    val allNodes by vm.allNodes.collectAsStateWithLifecycle()
+    val previewNodes by vm.previewNodes.collectAsStateWithLifecycle()
     val connectedSinceMs by vm.connectedSinceMs.collectAsStateWithLifecycle()
     val lastError by vm.lastError.collectAsStateWithLifecycle()
     val testingGroup by vm.testingGroup.collectAsStateWithLifecycle()
@@ -153,11 +155,12 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
                         connectedSinceMs = connectedSinceMs,
                         settings = settings,
                         activeProfile = activeProfile,
+                        activeNode = allNodes.firstOrNull { it.selected },
                         lastError = lastError,
                         onToggleVpn = vm::toggleVpn,
                         onSelectMode = vm::setProxyMode,
-                        onOpenNetworkDiag = { navController.navigate(ROUTE_NETWORK_DIAG) },
-                        onOpenSpeedTest = { navController.navigate(ROUTE_SPEED_TEST) },
+                        onOpenNodeRouting = { navController.navigate(ROUTE_NODE_ROUTING) },
+                        onOpenAppRouting = { navController.navigate(ROUTE_PER_APP_PROXY) },
                         onDismissError = vm::clearError
                     )
                 }
@@ -165,13 +168,11 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
                 composable(TopTab.PROXIES.route) {
                     ProxiesScreen(
                         vpnState = vpnState,
-                        proxyGroups = proxyGroups,
-                        previewGroups = previewGroups,
-                        testingGroup = testingGroup,
+                        allNodes = allNodes,
+                        previewNodes = previewNodes,
                         isTestingAll = isTestingAll,
                         onRefresh = vm::refreshProxies,
-                        onSelectProxy = vm::selectProxy,
-                        onTestLatency = vm::testGroupLatency,
+                        onSelectMainNode = vm::selectMainNode,
                         onTestAll = vm::testAllNodes,
                         onImportSingleNodes = vm::importSingleNodes,
                         onShowMessage = vm::showMessage
@@ -202,6 +203,23 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
                         onThemeChange = vm::setThemeMode,
                         onBypassPrivateChange = vm::setBypassPrivateNetworks,
                         onIpv6Change = vm::setIpv6Enabled
+                    )
+                }
+
+                composable(ROUTE_NODE_ROUTING) {
+                    NodeRoutingScreen(
+                        vpnState = vpnState,
+                        proxyGroups = proxyGroups,
+                        previewGroups = previewGroups,
+                        testingGroup = testingGroup,
+                        isTestingAll = isTestingAll,
+                        onRefresh = vm::refreshProxies,
+                        onSelectProxy = vm::selectProxy,
+                        onTestLatency = vm::testGroupLatency,
+                        onTestAll = vm::testAllNodes,
+                        onOpenNetworkDiag = { navController.navigate(ROUTE_NETWORK_DIAG) },
+                        onShowMessage = vm::showMessage,
+                        onBack = { navController.popBackStack() }
                     )
                 }
 
@@ -246,14 +264,6 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
                         diagResult = diagResult,
                         isDiagnosing = isDiagnosing,
                         onDiagnose = vm::diagnoseDomain,
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-
-                composable(ROUTE_SPEED_TEST) {
-                    SpeedTestScreen(
-                        vpnState = vpnState,
-                        settings = settings,
                         onBack = { navController.popBackStack() }
                     )
                 }

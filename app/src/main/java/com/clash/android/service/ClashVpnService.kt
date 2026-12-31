@@ -142,9 +142,10 @@ class ClashVpnService : VpnService() {
                 requestTileUpdate()
                 updateNotification("已连接 · ${activeProfile.name}")
 
-                // Refresh proxy groups asynchronously for instant start feel
+                // Refresh proxy groups & flat node list asynchronously for instant start feel
                 serviceScope.launch {
                     VpnController.updateProxyGroups(MihomoBridge.getProxies())
+                    VpnController.updateAllNodes(MihomoBridge.getAllNodes())
                 }
 
                 startTrafficPolling()

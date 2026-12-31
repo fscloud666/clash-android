@@ -9,6 +9,7 @@ import com.clash.android.core.MihomoBridge
 import com.clash.android.data.model.AppSettings
 import com.clash.android.data.model.DiagResult
 import com.clash.android.data.model.InstalledAppInfo
+import com.clash.android.data.model.LeafNode
 import com.clash.android.data.model.PerAppProxyMode
 import com.clash.android.data.model.ProfileItem
 import com.clash.android.data.model.ProxyGroup
@@ -41,11 +42,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val vpnState: StateFlow<VpnState> = VpnController.vpnState
     val traffic: StateFlow<TrafficStats> = VpnController.traffic
     val proxyGroups: StateFlow<List<ProxyGroup>> = VpnController.proxyGroups
+    val allNodes: StateFlow<List<LeafNode>> = VpnController.allNodes
     val connectedSinceMs: StateFlow<Long> = VpnController.connectedSinceMs
     val lastError: StateFlow<String?> = VpnController.lastError
 
     private val _previewGroups = MutableStateFlow<List<ProxyGroup>>(emptyList())
     val previewGroups: StateFlow<List<ProxyGroup>> = _previewGroups.asStateFlow()
+
+    private val _previewNodes = MutableStateFlow<List<LeafNode>>(emptyList())
+    val previewNodes: StateFlow<List<LeafNode>> = _previewNodes.asStateFlow()
 
     private val _testingGroup = MutableStateFlow<String?>(null)
     val testingGroup: StateFlow<String?> = _testingGroup.asStateFlow()
@@ -107,6 +112,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun selectMainNode(nodeName: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = VpnController.selectMainNode(nodeName)
+            if (res.isFailure) {
+                _snackbarMessage.value = res.exceptionOrNull()?.message ?: "切换节点失败"
+            }
+        }
+    }
+
     fun selectProxy(groupName: String, proxyName: String) {
         viewModelScope.launch(Dispatchers.IO) {
             val res = VpnController.selectProxy(groupName, proxyName)
@@ -126,8 +140,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (active != null) {
                 val yaml = profileRepo.readConfigContent(active)
                 _previewGroups.value = NodeUriParser.extractPreviewProxyGroups(yaml)
+                _previewNodes.value = NodeUriParser.extractPreviewNodes(yaml)
             } else {
                 _previewGroups.value = emptyList()
+                _previewNodes.value = emptyList()
             }
         }
     }
