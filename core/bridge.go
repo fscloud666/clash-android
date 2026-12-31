@@ -30,9 +30,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// HTTPS test URLs officially recommended by mihomo for unified-delay reliability
+// Fast Anycast HTTP 204 test URL (same as sshclash: zero inner-TLS overhead, never rate-limited by Google, ideal for HY2/VLESS)
+// with HTTPS Cloudflare fallback if any node/ISP interferes with plain HTTP.
 const (
-	defaultTestURL  = "https://www.gstatic.com/generate_204"
+	defaultTestURL  = "http://cp.cloudflare.com/generate_204"
 	fallbackTestURL = "https://cp.cloudflare.com/generate_204"
 )
 
@@ -976,6 +977,10 @@ func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, map[string]int,
 				if name, ok := m["name"].(string); ok && name != "" {
 					gOrderMap[name] = idx
 				}
+				// Switch subscription url-test groups from gstatic to fast Cloudflare HTTP 204 (same as sshclash)
+				if u, ok := m["url"].(string); ok && strings.Contains(u, "gstatic.com/generate_204") {
+					m["url"] = defaultTestURL
+				}
 			}
 		}
 	}
@@ -1016,6 +1021,8 @@ func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, map[string]int,
 	cfg["geo-auto-update"] = false
 	cfg["geodata-loader"] = "memconservative"
 	cfg["unified-delay"] = true
+	cfg["tcp-concurrent"] = false
+	cfg["find-process-mode"] = "off"
 	delete(cfg, "external-controller")
 
 	// Always expose local loopback mixed-port so in-app Speedtest & subscription updates can traverse the proxy

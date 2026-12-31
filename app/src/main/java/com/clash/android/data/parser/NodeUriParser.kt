@@ -440,7 +440,7 @@ object NodeUriParser {
         }
         sb.appendLine("  - name: \"♻️ 自动选择\"")
         sb.appendLine("    type: url-test")
-        sb.appendLine("    url: https://www.gstatic.com/generate_204")
+        sb.appendLine("    url: http://cp.cloudflare.com/generate_204")
         sb.appendLine("    interval: 300")
         sb.appendLine("    proxies:")
         for ((name, _) in nodes) {

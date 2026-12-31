@@ -180,7 +180,7 @@ object MihomoBridge {
 
     fun urlTest(
         groupName: String,
-        testUrl: String = "https://www.gstatic.com/generate_204",
+        testUrl: String = "http://cp.cloudflare.com/generate_204",
         timeoutMs: Int = 5000
     ): Result<Map<String, Int>> {
         val cls = coreClass ?: return Result.success(emptyMap())
@@ -196,7 +196,7 @@ object MihomoBridge {
     }
 
     fun urlTestAll(
-        testUrl: String = "https://www.gstatic.com/generate_204",
+        testUrl: String = "http://cp.cloudflare.com/generate_204",
         timeoutMs: Int = 5000
     ): Result<Map<String, Int>> {
         val cls = coreClass ?: return Result.success(emptyMap())
