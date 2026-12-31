@@ -30,11 +30,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Fast Anycast HTTP 204 test URL (same as sshclash: zero inner-TLS overhead, never rate-limited by Google, ideal for HY2/VLESS)
-// with HTTPS Cloudflare fallback if any node/ISP interferes with plain HTTP.
+// Fast Anycast HTTP 204 test URL (same as sshclash) with independent HTTPS Google fallback
+// so HY2 / VLESS nodes never fail if one CDN or plain HTTP port 80 is restricted.
 const (
 	defaultTestURL  = "http://cp.cloudflare.com/generate_204"
-	fallbackTestURL = "https://cp.cloudflare.com/generate_204"
+	fallbackTestURL = "https://www.gstatic.com/generate_204"
 )
 
 // SocketProtector is implemented by Android VpnService to protect outbound sockets from VPN loops.
@@ -47,7 +47,9 @@ var (
 	protectorMu           sync.RWMutex
 	running               bool
 	coreLoaded            bool
+	usedOffline           bool
 	loadedCfgKey          string
+	lastPatchedCfg        []byte
 	protector             SocketProtector
 	tunListener           *sing_tun.Listener
 	groupOrder            map[string]int
@@ -158,12 +160,20 @@ func Start(homeDir string, configPath string, tunFd int32) error {
 		tunListener = nil
 	}
 
+	// If offline latency testing ran before VPN started (without VpnService.protect),
+	// force a clean re-parse so persistent QUIC/UDP transports (Hysteria2 / TUIC) recreate
+	// their UDP sockets under the active socket protector instead of looping into TUN.
+	if usedOffline {
+		coreLoaded = false
+		usedOffline = false
+	}
+
 	if err := ensureConfigLoadedLocked(homeDir, configPath); err != nil {
 		return err
 	}
 
 	// Close any pre-VPN connections & reset DNS sockets opened during WarmUp or offline testing
-	NotifyNetworkChanged()
+	resetStaleConnectionsAndDNS()
 
 	if tunFd > 0 {
 		tunOpts := LC.Tun{
@@ -214,8 +224,7 @@ func refreshEmptyRuleProviders() {
 	wg.Wait()
 }
 
-// NotifyNetworkChanged closes stale connections and resets DNS resolvers when Android switches WiFi <-> 5G.
-func NotifyNetworkChanged() {
+func resetStaleConnectionsAndDNS() {
 	statistic.DefaultManager.Range(func(c statistic.Tracker) bool {
 		_ = c.Close()
 		return true
@@ -231,6 +240,25 @@ func NotifyNetworkChanged() {
 	if resolver.DirectHostResolver != nil {
 		resolver.DirectHostResolver.ClearCache()
 		resolver.DirectHostResolver.ResetConnection()
+	}
+}
+
+// NotifyNetworkChanged closes stale connections, resets DNS resolvers, and re-binds persistent
+// QUIC/UDP outbounds (Hysteria2 / TUIC) when Android switches WiFi <-> 5G.
+func NotifyNetworkChanged() {
+	resetStaleConnectionsAndDNS()
+
+	// Re-apply cached patched config when running so Hysteria2 / TUIC QUIC clients
+	// drop dead WiFi UDP sockets and re-dial cleanly over 5G (preserving current routing mode).
+	mu.Lock()
+	shouldReload := running && len(lastPatchedCfg) > 0
+	cfgCopy := lastPatchedCfg
+	mu.Unlock()
+	if shouldReload {
+		prevMode := tunnel.Mode()
+		if err := hub.Parse(cfgCopy); err == nil {
+			tunnel.SetMode(prevMode)
+		}
 	}
 }
 
@@ -772,6 +800,12 @@ func testSingleNode(n constant.Proxy, testURL string, timeoutMs int32) uint16 {
 }
 
 func runBatchUrlTest(targets []constant.Proxy, testURL string, timeoutMs int32) (string, error) {
+	mu.Lock()
+	if !running {
+		usedOffline = true
+	}
+	mu.Unlock()
+
 	results := make(map[string]uint16, len(targets))
 	var resMu sync.Mutex
 	var wg sync.WaitGroup
@@ -976,6 +1010,7 @@ func ensureConfigLoadedLocked(homeDir string, configPath string) error {
 
 	coreLoaded = true
 	loadedCfgKey = cfgKey
+	lastPatchedCfg = patchedCfg
 	return nil
 }
 
