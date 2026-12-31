@@ -16,12 +16,20 @@ import (
 	"github.com/metacubex/mihomo/hub/executor"
 	"github.com/metacubex/mihomo/tunnel"
 	"github.com/metacubex/mihomo/tunnel/statistic"
+	"gopkg.in/yaml.v3"
 )
+
+const defaultTestURL = "https://www.gstatic.com/generate_204"
 
 var (
 	mu      sync.Mutex
 	running bool
 )
+
+type proxyGroupAdapter interface {
+	Now() string
+	All() []string
+}
 
 type ProxyGroupDTO struct {
 	Name   string            `json:"name"`
@@ -58,9 +66,12 @@ func Start(homeDir string, configPath string, tunFd int32) error {
 		return fmt.Errorf("read config: %w", err)
 	}
 
-	patchedCfg := injectAndroidTunConfig(string(rawCfg), tunFd)
+	patchedCfg, err := patchAndroidConfig(rawCfg, tunFd)
+	if err != nil {
+		return fmt.Errorf("patch config: %w", err)
+	}
 
-	if err := hub.Parse([]byte(patchedCfg)); err != nil {
+	if err := hub.Parse(patchedCfg); err != nil {
 		return fmt.Errorf("mihomo parse/start failed: %w", err)
 	}
 
@@ -88,13 +99,6 @@ func IsRunning() bool {
 	mu.Lock()
 	defer mu.Unlock()
 	return running
-}
-
-const defaultTestURL = "https://www.gstatic.com/generate_204"
-
-type proxyGroupAdapter interface {
-	Now() string
-	All() []string
 }
 
 // SetMode switches mihomo routing mode: "rule", "global", or "direct".
@@ -182,7 +186,7 @@ func SelectProxy(groupName string, proxyName string) error {
 // UrlTest concurrently tests all nodes inside a group and returns a JSON map of nodeName -> delay(ms).
 func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) {
 	if testURL == "" {
-		testURL = "https://www.gstatic.com/generate_204"
+		testURL = defaultTestURL
 	}
 	if timeoutMs <= 0 {
 		timeoutMs = 5000
@@ -259,25 +263,51 @@ func CoreVersion() string {
 	return "mihomo " + constant.Version
 }
 
-// injectAndroidTunConfig ensures TUN is bound to the VpnService file descriptor.
-func injectAndroidTunConfig(rawYAML string, tunFd int32) string {
-	if tunFd <= 0 {
-		return rawYAML
+// patchAndroidConfig cleanly merges Android TUN (gvisor + file-descriptor) and DNS defaults
+// without causing duplicate YAML key errors.
+func patchAndroidConfig(rawYAML []byte, tunFd int32) ([]byte, error) {
+	cfg := make(map[string]any)
+	if err := yaml.Unmarshal(rawYAML, &cfg); err != nil {
+		return nil, fmt.Errorf("YAML 格式无效: %w", err)
 	}
-	if strings.Contains(rawYAML, "file-descriptor:") {
-		return rawYAML
-	}
-	override := fmt.Sprintf(`
 
-# --- Clash Android TUN Auto-Injection ---
-tun:
-  enable: true
-  stack: system
-  dns-hijack:
-    - any:53
-  auto-route: false
-  auto-detect-interface: false
-  file-descriptor: %d
-`, tunFd)
-	return rawYAML + override
+	// Ensure DNS is enabled so dns-hijack on Android TUN can resolve domains properly
+	dnsMap, _ := cfg["dns"].(map[string]any)
+	if dnsMap == nil {
+		dnsMap = make(map[string]any)
+	}
+	dnsMap["enable"] = true
+	if _, ok := dnsMap["enhanced-mode"]; !ok {
+		dnsMap["enhanced-mode"] = "fake-ip"
+	}
+	if _, ok := dnsMap["fake-ip-range"]; !ok {
+		dnsMap["fake-ip-range"] = "198.18.0.1/16"
+	}
+	if _, ok := dnsMap["nameserver"]; !ok {
+		dnsMap["nameserver"] = []string{"223.5.5.5", "119.29.29.29", "8.8.8.8"}
+	}
+	if _, ok := dnsMap["default-nameserver"]; !ok {
+		dnsMap["default-nameserver"] = []string{"223.5.5.5", "119.29.29.29", "8.8.8.8"}
+	}
+	cfg["dns"] = dnsMap
+
+	// Avoid blocking startup on external geo database downloads
+	cfg["geo-auto-update"] = false
+
+	if tunFd > 0 {
+		cfg["tun"] = map[string]any{
+			"enable":                true,
+			"stack":                 "gvisor",
+			"dns-hijack":            []string{"any:53"},
+			"auto-route":            false,
+			"auto-detect-interface": false,
+			"file-descriptor":       int(tunFd),
+		}
+	}
+
+	out, err := yaml.Marshal(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("marshal patched YAML: %w", err)
+	}
+	return out, nil
 }

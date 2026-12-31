@@ -2,6 +2,7 @@ package com.clash.android.data.repository
 
 import android.content.Context
 import com.clash.android.data.model.ProfileItem
+import com.clash.android.data.parser.NodeUriParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,9 +56,33 @@ class ProfileRepository(private val context: Context) {
 
     suspend fun importFromUrl(name: String, url: String): Result<ProfileItem> = withContext(Dispatchers.IO) {
         runCatching {
+            val trimmed = url.trim()
+
+            // If user pasted single/multi node URI(s) instead of an HTTP subscription URL, parse directly!
+            if (NodeUriParser.looksLikeNodeUris(trimmed) ||
+                (!trimmed.startsWith("http://", true) && !trimmed.startsWith("https://", true))
+            ) {
+                val parsed = NodeUriParser.normalizeToClashYaml(trimmed).getOrThrow()
+                val id = UUID.randomUUID().toString()
+                val fileName = "$id.yaml"
+                File(profilesDir, fileName).writeText(parsed.yaml)
+                val item = ProfileItem(
+                    id = id,
+                    name = name.trim().ifEmpty { "导入节点 (${parsed.nodeCount})" },
+                    url = "",
+                    fileName = fileName,
+                    updatedAt = System.currentTimeMillis(),
+                    nodeCount = parsed.nodeCount
+                )
+                val updated = _profiles.value + item
+                writeIndex(updated)
+                _profiles.value = updated
+                return@runCatching item
+            }
+
             val request = Request.Builder()
-                .url(url.trim())
-                .header("User-Agent", "clash-verge/v2.0.0 mihomo/1.19")
+                .url(trimmed)
+                .header("User-Agent", "ClashMetaForAndroid/2.11.0 mihomo/1.19")
                 .build()
 
             httpClient.newCall(request).execute().use { response ->
@@ -69,10 +94,11 @@ class ProfileRepository(private val context: Context) {
                     error("订阅返回内容为空")
                 }
 
+                val parsed = NodeUriParser.normalizeToClashYaml(body).getOrThrow()
                 val userInfo = parseSubscriptionUserInfo(response.header("Subscription-Userinfo"))
                 val id = UUID.randomUUID().toString()
                 val fileName = "$id.yaml"
-                File(profilesDir, fileName).writeText(body)
+                File(profilesDir, fileName).writeText(parsed.yaml)
 
                 val resolvedName = name.trim().ifEmpty {
                     extractFileName(response.header("Content-Disposition")) ?: "订阅配置"
@@ -81,13 +107,14 @@ class ProfileRepository(private val context: Context) {
                 val item = ProfileItem(
                     id = id,
                     name = resolvedName,
-                    url = url.trim(),
+                    url = trimmed,
                     fileName = fileName,
                     updatedAt = System.currentTimeMillis(),
                     uploadBytes = userInfo.upload,
                     downloadBytes = userInfo.download,
                     totalBytes = userInfo.total,
-                    expireTimestamp = userInfo.expire
+                    expireTimestamp = userInfo.expire,
+                    nodeCount = parsed.nodeCount
                 )
                 val updated = _profiles.value + item
                 writeIndex(updated)
@@ -99,12 +126,12 @@ class ProfileRepository(private val context: Context) {
 
     suspend fun updateSubscription(profile: ProfileItem): Result<ProfileItem> = withContext(Dispatchers.IO) {
         if (profile.url.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("本地配置无订阅链接"))
+            return@withContext Result.failure(IllegalArgumentException("本地/单节点配置无远程订阅链接"))
         }
         runCatching {
             val request = Request.Builder()
                 .url(profile.url)
-                .header("User-Agent", "clash-verge/v2.0.0 mihomo/1.19")
+                .header("User-Agent", "ClashMetaForAndroid/2.11.0 mihomo/1.19")
                 .build()
 
             httpClient.newCall(request).execute().use { response ->
@@ -114,14 +141,16 @@ class ProfileRepository(private val context: Context) {
                 val body = response.body?.string().orEmpty()
                 if (body.isBlank()) error("订阅内容为空")
 
-                getConfigFile(profile).writeText(body)
+                val parsed = NodeUriParser.normalizeToClashYaml(body).getOrThrow()
+                getConfigFile(profile).writeText(parsed.yaml)
                 val userInfo = parseSubscriptionUserInfo(response.header("Subscription-Userinfo"))
                 val updatedItem = profile.copy(
                     updatedAt = System.currentTimeMillis(),
                     uploadBytes = userInfo.upload,
                     downloadBytes = userInfo.download,
                     totalBytes = userInfo.total,
-                    expireTimestamp = userInfo.expire
+                    expireTimestamp = userInfo.expire,
+                    nodeCount = parsed.nodeCount
                 )
                 updateItem(updatedItem)
                 updatedItem
@@ -131,15 +160,17 @@ class ProfileRepository(private val context: Context) {
 
     suspend fun importLocalYaml(name: String, yamlContent: String): Result<ProfileItem> = withContext(Dispatchers.IO) {
         runCatching {
+            val parsed = NodeUriParser.normalizeToClashYaml(yamlContent).getOrThrow()
             val id = UUID.randomUUID().toString()
             val fileName = "$id.yaml"
-            File(profilesDir, fileName).writeText(yamlContent)
+            File(profilesDir, fileName).writeText(parsed.yaml)
             val item = ProfileItem(
                 id = id,
                 name = name.trim().ifEmpty { "本地配置" },
                 url = "",
                 fileName = fileName,
-                updatedAt = System.currentTimeMillis()
+                updatedAt = System.currentTimeMillis(),
+                nodeCount = parsed.nodeCount
             )
             val updated = _profiles.value + item
             writeIndex(updated)

@@ -41,7 +41,8 @@ data class ProfileItem(
     val uploadBytes: Long = 0L,
     val downloadBytes: Long = 0L,
     val totalBytes: Long = 0L,
-    val expireTimestamp: Long = 0L
+    val expireTimestamp: Long = 0L,
+    val nodeCount: Int = 0
 )
 
 @Serializable

@@ -3,6 +3,7 @@ package com.clash.android.core
 import com.clash.android.data.model.ProxyGroup
 import com.clash.android.data.model.TrafficStats
 import kotlinx.serialization.json.Json
+import java.lang.reflect.InvocationTargetException
 
 /**
  * Reflection-based bridge to the gomobile-compiled mihomo core (`com.clash.core.Core`).
@@ -34,11 +35,19 @@ object MihomoBridge {
         }.getOrElse { "mihomo (unknown)" }
     }
 
+    private inline fun <T> invokeCatching(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: InvocationTargetException) {
+        Result.failure(e.targetException ?: e)
+    } catch (e: Throwable) {
+        Result.failure(e)
+    }
+
     fun start(homeDir: String, configPath: String, tunFd: Int): Result<Unit> {
         val cls = coreClass ?: return Result.failure(
             IllegalStateException("mihomo 内核未打包（app/libs/clash-core.aar 缺失），请先执行 scripts/build-core.sh")
         )
-        return runCatching {
+        return invokeCatching {
             cls.getMethod("start", String::class.java, String::class.java, Int::class.javaPrimitiveType)
                 .invoke(null, homeDir, configPath, tunFd)
             Unit
@@ -47,7 +56,7 @@ object MihomoBridge {
 
     fun stop(): Result<Unit> {
         val cls = coreClass ?: return Result.success(Unit)
-        return runCatching {
+        return invokeCatching {
             cls.getMethod("stop").invoke(null)
             Unit
         }

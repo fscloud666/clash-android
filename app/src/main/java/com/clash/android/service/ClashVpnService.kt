@@ -113,8 +113,9 @@ class ClashVpnService : VpnService() {
                 tunInterface = tun
 
                 // 2. Start mihomo Go core attached to TUN fd
-                val homeDir = File(filesDir, "mihomo").apply { mkdirs() }.absolutePath
-                val startResult = MihomoBridge.start(homeDir, configFile.absolutePath, tun.fd)
+                val homeDir = File(filesDir, "mihomo").apply { mkdirs() }
+                ensureGeoDatabase(homeDir)
+                val startResult = MihomoBridge.start(homeDir.absolutePath, configFile.absolutePath, tun.fd)
                 if (startResult.isFailure) {
                     failAndStop(startResult.exceptionOrNull()?.message ?: "mihomo 内核启动失败")
                     return@launch
@@ -189,6 +190,16 @@ class ClashVpnService : VpnService() {
                         runCatching { builder.addAllowedApplication(pkg) }
                     }
                 }
+            }
+        }
+    }
+
+    private fun ensureGeoDatabase(homeDir: File) {
+        val target = File(homeDir, "Country.mmdb")
+        if (target.exists() && target.length() > 1024L) return
+        runCatching {
+            assets.open("Country.mmdb").use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
             }
         }
     }

@@ -253,9 +253,10 @@ private fun ProfileCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val nodeInfo = if (profile.nodeCount > 0) " · ${profile.nodeCount} 个节点" else ""
                     Text(
-                        text = if (profile.url.isNotBlank()) "远程订阅 · 更新于 ${FormatUtils.formatDate(profile.updatedAt)}"
-                        else "本地文件 · ${FormatUtils.formatDate(profile.updatedAt)}",
+                        text = (if (profile.url.isNotBlank()) "远程订阅" else "本地/节点") +
+                            "$nodeInfo · ${FormatUtils.formatDate(profile.updatedAt)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -316,7 +317,7 @@ private fun ImportSubscriptionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("导入订阅链接") },
+        title = { Text("导入订阅或节点链接") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -329,9 +330,9 @@ private fun ImportSubscriptionDialog(
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text("Clash / Mihomo 订阅 URL") },
-                    placeholder = { Text("https://...") },
-                    maxLines = 3,
+                    label = { Text("订阅链接或单/多行节点链接") },
+                    placeholder = { Text("支持 https:// 订阅，或 vmess / vless / ss / trojan / hy2 链接") },
+                    maxLines = 5,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
