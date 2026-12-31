@@ -25,7 +25,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const defaultTestURL = "https://www.gstatic.com/generate_204"
+const defaultTestURL = "http://www.gstatic.com/generate_204"
 
 // SocketProtector is implemented by Android VpnService to protect outbound sockets from VPN loops.
 type SocketProtector interface {
@@ -39,12 +39,28 @@ var (
 	tunListener *sing_tun.Listener
 	groupOrder  map[string]int
 	allowLanCfg bool
+	lanPortCfg  int = 7890
+	lanUserCfg  string
+	lanPassCfg  string
 )
 
-// SetAllowLan configures whether mihomo exposes mixed-port 7890 on LAN interfaces.
+// SetAllowLan configures LAN/Hotspot mixed-port sharing and optional username/password auth.
 func SetAllowLan(enabled bool) {
 	mu.Lock()
 	allowLanCfg = enabled
+	mu.Unlock()
+}
+
+// SetLanAuth configures optional mixed-port number and username/password authentication for LAN clients.
+func SetLanAuth(port int32, username string, password string) {
+	mu.Lock()
+	if port > 0 && port <= 65535 {
+		lanPortCfg = int(port)
+	} else {
+		lanPortCfg = 7890
+	}
+	lanUserCfg = strings.TrimSpace(username)
+	lanPassCfg = password
 	mu.Unlock()
 }
 
@@ -307,6 +323,8 @@ func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) 
 	results := make(map[string]uint16)
 	var resMu sync.Mutex
 	var wg sync.WaitGroup
+	// Concurrency semaphore (max 16) prevents UDP/QUIC socket exhaustion when testing many HY2 nodes
+	sem := make(chan struct{}, 16)
 
 	for _, nodeName := range parsed.All {
 		node, exists := proxies[nodeName]
@@ -316,6 +334,8 @@ func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) 
 		wg.Add(1)
 		go func(name string, n constant.Proxy) {
 			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
 			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
 			defer cancel()
 			delay, err := n.URLTest(ctx, testURL, nil)
@@ -408,15 +428,19 @@ func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, error) {
 	// Keep minimal: no external controller needed
 	delete(cfg, "external-controller")
 
-	// Apply LAN / Hotspot proxy sharing setting (HTTP + SOCKS5 on port 7890)
+	// Apply Karing-style LAN / Hotspot proxy sharing (HTTP + SOCKS5 mixed-port + optional auth)
 	if allowLanCfg {
 		cfg["allow-lan"] = true
 		cfg["bind-address"] = "*"
-		if _, ok := cfg["mixed-port"]; !ok {
-			cfg["mixed-port"] = 7890
+		cfg["mixed-port"] = lanPortCfg
+		if lanUserCfg != "" {
+			cfg["authentication"] = []string{fmt.Sprintf("%s:%s", lanUserCfg, lanPassCfg)}
+		} else {
+			delete(cfg, "authentication")
 		}
 	} else {
 		cfg["allow-lan"] = false
+		delete(cfg, "authentication")
 	}
 
 	out, err := yaml.Marshal(cfg)

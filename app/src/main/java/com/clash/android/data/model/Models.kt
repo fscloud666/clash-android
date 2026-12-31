@@ -79,6 +79,8 @@ data class AppSettings(
     val bypassPrivateNetworks: Boolean = true,
     val autoStartOnBoot: Boolean = false,
     val allowLan: Boolean = false,
-    val rootGatewayShare: Boolean = false,
+    val lanPort: Int = 7890,
+    val lanUsername: String = "",
+    val lanPassword: String = "",
     val activeProfileId: String? = null
 )

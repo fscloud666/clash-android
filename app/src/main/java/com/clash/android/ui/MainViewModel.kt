@@ -241,31 +241,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAllowLan(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepo.setAllowLan(enabled)
-            _snackbarMessage.value = if (enabled) "已开启局域网代理共享（端口 7890，重连生效）"
-            else "已关闭局域网代理共享"
+            _snackbarMessage.value = if (enabled) "已允许其他主机接入（端口 ${settings.value.lanPort}，重连生效）"
+            else "已关闭局域网共享"
         }
     }
 
-    fun setRootGatewayShare(enabled: Boolean) {
+    fun setLanAuth(port: Int, username: String, password: String) {
         viewModelScope.launch {
-            if (enabled) {
-                val hasRoot = RootShareManager.checkRootAvailable()
-                if (!hasRoot) {
-                    _snackbarMessage.value = "未获取到 Root 权限，请在 Magisk/KernelSU 中授权给 Clash"
-                    return@launch
-                }
-                settingsRepo.setRootGatewayShare(true)
-                if (vpnState.value == VpnState.RUNNING) {
-                    val res = RootShareManager.enableRootGatewayShare()
-                    _snackbarMessage.value = res.getOrElse { "开启失败：${it.message}" }
-                } else {
-                    _snackbarMessage.value = "已开启 Root 热点与网关共享，启动代理后自动生效"
-                }
-            } else {
-                settingsRepo.setRootGatewayShare(false)
-                RootShareManager.disableRootGatewayShare()
-                _snackbarMessage.value = "已关闭 Root 热点与网关共享"
-            }
+            settingsRepo.setLanAuth(port, username, password)
+            _snackbarMessage.value = "已保存共享端口与鉴权设置（重连生效）"
         }
     }
 

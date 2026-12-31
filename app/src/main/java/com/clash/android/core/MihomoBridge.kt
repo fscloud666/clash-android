@@ -74,6 +74,19 @@ object MihomoBridge {
         }
     }
 
+    fun setLanAuth(port: Int, username: String, password: String): Result<Unit> {
+        val cls = coreClass ?: return Result.success(Unit)
+        return invokeCatching {
+            cls.getMethod(
+                "setLanAuth",
+                Int::class.javaPrimitiveType,
+                String::class.java,
+                String::class.java
+            ).invoke(null, port, username, password)
+            Unit
+        }
+    }
+
     fun start(homeDir: String, configPath: String, tunFd: Int): Result<Unit> {
         val cls = coreClass ?: return Result.failure(
             IllegalStateException("mihomo 内核未打包（app/libs/clash-core.aar 缺失），请先执行 scripts/build-core.sh")
@@ -127,8 +140,8 @@ object MihomoBridge {
 
     fun urlTest(
         groupName: String,
-        testUrl: String = "https://www.gstatic.com/generate_204",
-        timeoutMs: Int = 5000
+        testUrl: String = "http://www.gstatic.com/generate_204",
+        timeoutMs: Int = 4000
     ): Result<Map<String, Int>> {
         val cls = coreClass ?: return Result.success(emptyMap())
         return runCatching {

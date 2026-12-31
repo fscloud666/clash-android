@@ -35,7 +35,7 @@ class ClashVpnService : VpnService() {
         const val ACTION_START = "com.clash.android.action.START"
         const val ACTION_STOP = "com.clash.android.action.STOP"
 
-        private const val CHANNEL_ID = "clash_vpn_channel"
+        const val CHANNEL_ID = "clash_vpn_channel"
         private const val NOTIFICATION_ID = 1001
         private const val TUN_MTU = 9000
         private const val TUN_ADDRESS_V4 = "172.19.0.1"
@@ -104,9 +104,10 @@ class ClashVpnService : VpnService() {
                     return@launch
                 }
 
-                // 1. Register VpnService.protect(fd) hook and LAN sharing flag
+                // 1. Register VpnService.protect(fd) hook and Karing-style LAN sharing settings
                 MihomoBridge.setSocketProtector { fd -> protect(fd) }
-                MihomoBridge.setAllowLan(settings.allowLan || settings.rootGatewayShare)
+                MihomoBridge.setAllowLan(settings.allowLan)
+                MihomoBridge.setLanAuth(settings.lanPort, settings.lanUsername, settings.lanPassword)
 
                 // 2. Build TUN interface with Karing-style Per-App Proxy rules
                 val tun = buildTunInterface(settings)
@@ -118,7 +119,7 @@ class ClashVpnService : VpnService() {
 
                 // 3. Start mihomo Go core attached to a dedicated duplicated TUN fd
                 val homeDir = File(filesDir, "mihomo").apply { mkdirs() }
-                ensureGeoDatabase(homeDir)
+                app.preloadGeoDatabases()
                 val coreTunFd = ParcelFileDescriptor.dup(tun.fileDescriptor).detachFd()
                 val startResult = MihomoBridge.start(homeDir.absolutePath, configFile.absolutePath, coreTunFd)
                 if (startResult.isFailure) {
@@ -127,17 +128,14 @@ class ClashVpnService : VpnService() {
                 }
 
                 MihomoBridge.setMode(settings.proxyMode.coreValue)
+                // Update UI state immediately without waiting for proxy list serialization
                 VpnController.updateState(VpnState.RUNNING)
-                VpnController.updateProxyGroups(MihomoBridge.getProxies())
                 requestTileUpdate()
-                updateNotification("已连接 · ${activeProfile.name} (${settings.proxyMode.label})")
+                updateNotification("已连接 · ${activeProfile.name}")
 
-                // 4. Enable Root transparent hotspot & Wi-Fi gateway sharing if toggled on
-                if (settings.rootGatewayShare) {
-                    val shareRes = RootShareManager.enableRootGatewayShare()
-                    if (shareRes.isFailure) {
-                        VpnController.reportError("Root 网络共享开启失败：${shareRes.exceptionOrNull()?.message}")
-                    }
+                // Refresh proxy groups asynchronously for instant start feel
+                serviceScope.launch {
+                    VpnController.updateProxyGroups(MihomoBridge.getProxies())
                 }
 
                 startTrafficPolling()
@@ -201,19 +199,6 @@ class ClashVpnService : VpnService() {
         }
     }
 
-    private fun ensureGeoDatabase(homeDir: File) {
-        val geoFiles = listOf("Country.mmdb", "ASN.mmdb", "geoip.dat", "geosite.dat")
-        for (name in geoFiles) {
-            val target = File(homeDir, name)
-            if (target.exists() && target.length() > 1024L) continue
-            runCatching {
-                assets.open(name).use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
-                }
-            }
-        }
-    }
-
     private fun startTrafficPolling() {
         statsJob?.cancel()
         statsJob = serviceScope.launch {
@@ -237,9 +222,6 @@ class ClashVpnService : VpnService() {
             VpnController.updateState(VpnState.STOPPING)
         }
 
-        runCatching {
-            serviceScope.launch { RootShareManager.disableRootGatewayShare() }
-        }
         runCatching { MihomoBridge.stop() }
         runCatching { MihomoBridge.setSocketProtector(null) }
         runCatching { tunInterface?.close() }
@@ -270,11 +252,13 @@ class ClashVpnService : VpnService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Clash 代理服务",
-                NotificationManager.IMPORTANCE_LOW
+                "Clash 后台服务",
+                NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "保持代理隧道在后台稳定运行"
+                description = "保持代理在后台运行（可在此关闭以完全隐藏通知栏提示）"
                 setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
@@ -287,21 +271,16 @@ class ClashVpnService : VpnService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val stopIntent = PendingIntent.getService(
-            this,
-            1,
-            Intent(this, ClashVpnService::class.java).apply { action = ACTION_STOP },
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_tile_shield)
             .setContentTitle("Clash")
             .setContentText(statusText)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true)
             .setSilent(true)
+            .setShowWhen(false)
             .setContentIntent(openAppIntent)
-            .addAction(0, "断开", stopIntent)
             .build()
     }
 

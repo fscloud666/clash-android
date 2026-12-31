@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -31,7 +32,9 @@ class SettingsRepository(private val context: Context) {
         val BYPASS_PRIVATE = booleanPreferencesKey("bypass_private")
         val AUTO_START_ON_BOOT = booleanPreferencesKey("auto_start_on_boot")
         val ALLOW_LAN = booleanPreferencesKey("allow_lan")
-        val ROOT_GATEWAY_SHARE = booleanPreferencesKey("root_gateway_share")
+        val LAN_PORT = intPreferencesKey("lan_port")
+        val LAN_USERNAME = stringPreferencesKey("lan_username")
+        val LAN_PASSWORD = stringPreferencesKey("lan_password")
         val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
     }
 
@@ -53,7 +56,9 @@ class SettingsRepository(private val context: Context) {
             bypassPrivateNetworks = prefs[Keys.BYPASS_PRIVATE] ?: true,
             autoStartOnBoot = prefs[Keys.AUTO_START_ON_BOOT] ?: false,
             allowLan = prefs[Keys.ALLOW_LAN] ?: false,
-            rootGatewayShare = prefs[Keys.ROOT_GATEWAY_SHARE] ?: false,
+            lanPort = prefs[Keys.LAN_PORT] ?: 7890,
+            lanUsername = prefs[Keys.LAN_USERNAME] ?: "",
+            lanPassword = prefs[Keys.LAN_PASSWORD] ?: "",
             activeProfileId = prefs[Keys.ACTIVE_PROFILE_ID]
         )
     }
@@ -110,8 +115,12 @@ class SettingsRepository(private val context: Context) {
         context.settingsDataStore.edit { it[Keys.ALLOW_LAN] = enabled }
     }
 
-    suspend fun setRootGatewayShare(enabled: Boolean) {
-        context.settingsDataStore.edit { it[Keys.ROOT_GATEWAY_SHARE] = enabled }
+    suspend fun setLanAuth(port: Int, username: String, password: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.LAN_PORT] = port.coerceIn(1024, 65535)
+            prefs[Keys.LAN_USERNAME] = username.trim()
+            prefs[Keys.LAN_PASSWORD] = password
+        }
     }
 
     suspend fun setActiveProfileId(id: String?) {
