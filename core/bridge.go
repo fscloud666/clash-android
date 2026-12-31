@@ -162,12 +162,8 @@ func Start(homeDir string, configPath string, tunFd int32) error {
 		return err
 	}
 
-	// Close any pre-VPN connections opened during WarmUp or offline latency testing
-	// so no unprotected sockets remain pooled after TUN is established.
-	statistic.DefaultManager.Range(func(c statistic.Tracker) bool {
-		_ = c.Close()
-		return true
-	})
+	// Close any pre-VPN connections & reset DNS sockets opened during WarmUp or offline testing
+	NotifyNetworkChanged()
 
 	if tunFd > 0 {
 		tunOpts := LC.Tun{
@@ -176,7 +172,7 @@ func Start(homeDir string, configPath string, tunFd int32) error {
 			DNSHijack:           []string{"any:53", "tcp://any:53"},
 			AutoRoute:           false,
 			AutoDetectInterface: false,
-			MTU:                 9000,
+			MTU:                 1500,
 			Inet4Address:        []netip.Prefix{netip.MustParsePrefix("172.19.0.1/30")},
 			FileDescriptor:      int(tunFd),
 		}
@@ -216,6 +212,26 @@ func refreshEmptyRuleProviders() {
 		}
 	}
 	wg.Wait()
+}
+
+// NotifyNetworkChanged closes stale connections and resets DNS resolvers when Android switches WiFi <-> 5G.
+func NotifyNetworkChanged() {
+	statistic.DefaultManager.Range(func(c statistic.Tracker) bool {
+		_ = c.Close()
+		return true
+	})
+	if resolver.DefaultResolver != nil {
+		resolver.DefaultResolver.ClearCache()
+		resolver.DefaultResolver.ResetConnection()
+	}
+	if resolver.ProxyServerHostResolver != nil {
+		resolver.ProxyServerHostResolver.ClearCache()
+		resolver.ProxyServerHostResolver.ResetConnection()
+	}
+	if resolver.DirectHostResolver != nil {
+		resolver.DirectHostResolver.ClearCache()
+		resolver.DirectHostResolver.ResetConnection()
+	}
 }
 
 // Stop detaches the TUN listener while keeping the parsed mihomo core warm in memory for instant re-connect.
@@ -999,25 +1015,43 @@ func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, map[string]int,
 
 	delete(cfg, "tun")
 
-	dnsMap, _ := cfg["dns"].(map[string]any)
-	if dnsMap == nil {
-		dnsMap = make(map[string]any)
+	// Replace DNS block completely (matching sshclash best practices) so subscription YAML's
+	// foreign fallback/nameservers can never bypass rules and stall on China 5G.
+	cfg["dns"] = map[string]any{
+		"enable":        true,
+		"ipv6":          false,
+		"enhanced-mode": "fake-ip",
+		"fake-ip-range": "198.18.0.1/16",
+		"fake-ip-filter": []string{
+			"*.lan",
+			"*.local",
+			"+.msftconnecttest.com",
+			"+.msftncsi.com",
+			"localhost.ptlogin2.qq.com",
+			"time.*.com",
+			"ntp.*.com",
+			"+.stun.*.*",
+			"+.stun.*.*.*",
+		},
+		"respect-rules":           true,
+		"default-nameserver":      []string{"223.5.5.5", "119.29.29.29"},
+		"proxy-server-nameserver": []string{"223.5.5.5", "119.29.29.29"},
+		"direct-nameserver":       []string{"223.5.5.5", "119.29.29.29"},
+		"nameserver":              []string{"https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"},
+		"nameserver-policy": map[string]any{
+			"geosite:cn,private": []string{"223.5.5.5", "119.29.29.29"},
+		},
 	}
-	dnsMap["enable"] = true
-	dnsMap["ipv6"] = false
-	dnsMap["enhanced-mode"] = "fake-ip"
-	if _, ok := dnsMap["fake-ip-range"]; !ok {
-		dnsMap["fake-ip-range"] = "198.18.0.1/16"
+
+	cfg["sniffer"] = map[string]any{
+		"enable":        true,
+		"parse-pure-ip": true,
+		"sniff": map[string]any{
+			"HTTP": map[string]any{"ports": []any{80, "8080-8880"}},
+			"TLS":  map[string]any{"ports": []any{443, 8443}},
+			"QUIC": map[string]any{"ports": []any{443, 8443}},
+		},
 	}
-	dnsMap["default-nameserver"] = []string{"223.5.5.5", "119.29.29.29", "8.8.8.8"}
-	dnsMap["proxy-server-nameserver"] = []string{"223.5.5.5", "119.29.29.29"}
-	if _, ok := dnsMap["direct-nameserver"]; !ok {
-		dnsMap["direct-nameserver"] = []string{"223.5.5.5", "119.29.29.29"}
-	}
-	if _, ok := dnsMap["nameserver"]; !ok {
-		dnsMap["nameserver"] = []string{"223.5.5.5", "119.29.29.29", "https://doh.pub/dns-query"}
-	}
-	cfg["dns"] = dnsMap
 
 	cfg["geo-auto-update"] = false
 	cfg["geodata-loader"] = "memconservative"

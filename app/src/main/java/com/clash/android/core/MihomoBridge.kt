@@ -121,6 +121,14 @@ object MihomoBridge {
         }
     }
 
+    fun notifyNetworkChanged(): Result<Unit> {
+        val cls = coreClass ?: return Result.success(Unit)
+        return invokeCatching {
+            cls.getMethod("notifyNetworkChanged").invoke(null)
+            Unit
+        }
+    }
+
     fun stop(): Result<Unit> {
         val cls = coreClass ?: return Result.success(Unit)
         return invokeCatching {

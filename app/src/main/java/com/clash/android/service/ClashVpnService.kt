@@ -7,6 +7,10 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -38,7 +42,7 @@ class ClashVpnService : VpnService() {
 
         const val CHANNEL_ID = "clash_vpn_channel"
         private const val NOTIFICATION_ID = 1001
-        private const val TUN_MTU = 9000
+        private const val TUN_MTU = 1500
         private const val TUN_ADDRESS_V4 = "172.19.0.1"
         private const val TUN_ADDRESS_V6 = "fdfe:dcba:9876::1"
         private const val TUN_DNS_V4 = "172.19.0.2"
@@ -48,6 +52,9 @@ class ClashVpnService : VpnService() {
     private var tunInterface: ParcelFileDescriptor? = null
     private var startJob: Job? = null
     private var statsJob: Job? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile
+    private var lastUnderlyingNetwork: Network? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -149,6 +156,7 @@ class ClashVpnService : VpnService() {
                     VpnController.updateAllNodes(MihomoBridge.getAllNodes())
                 }
 
+                registerNetworkCallback()
                 startTrafficPolling()
             } catch (e: Exception) {
                 failAndStop("启动异常：${e.message}")
@@ -210,6 +218,44 @@ class ClashVpnService : VpnService() {
         }
     }
 
+    private fun registerNetworkCallback() {
+        unregisterNetworkCallback()
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                runCatching { setUnderlyingNetworks(arrayOf(network)) }
+                val prev = lastUnderlyingNetwork
+                lastUnderlyingNetwork = network
+                if (prev != null && prev != network) {
+                    serviceScope.launch {
+                        MihomoBridge.notifyNetworkChanged()
+                    }
+                }
+            }
+
+            override fun onLost(network: Network) {
+                if (lastUnderlyingNetwork == network) {
+                    lastUnderlyingNetwork = null
+                    runCatching { setUnderlyingNetworks(null) }
+                }
+            }
+        }
+        networkCallback = cb
+        runCatching { cm.registerNetworkCallback(request, cb) }
+    }
+
+    private fun unregisterNetworkCallback() {
+        val cb = networkCallback ?: return
+        networkCallback = null
+        lastUnderlyingNetwork = null
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        runCatching { cm.unregisterNetworkCallback(cb) }
+    }
+
     private fun startTrafficPolling() {
         statsJob?.cancel()
         statsJob = serviceScope.launch {
@@ -238,6 +284,7 @@ class ClashVpnService : VpnService() {
     }
 
     private fun stopTunnelSync() {
+        unregisterNetworkCallback()
         statsJob?.cancel()
         statsJob = null
 
