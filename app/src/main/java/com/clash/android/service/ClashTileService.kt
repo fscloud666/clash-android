@@ -1,5 +1,8 @@
 package com.clash.android.service
 
+import android.app.PendingIntent
+import android.content.Intent
+import android.net.VpnService
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -7,6 +10,7 @@ import com.clash.android.data.model.VpnState
 
 /**
  * Notification Shade Quick Settings Tile (one-tap proxy toggle).
+ * Handles Android 14+ PendingIntent requirement when VPN permission hasn't been granted yet.
  */
 class ClashTileService : TileService() {
 
@@ -17,6 +21,28 @@ class ClashTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
+        val isStopped = VpnController.vpnState.value == VpnState.STOPPED ||
+            VpnController.vpnState.value == VpnState.STOPPING
+
+        if (isStopped && VpnService.prepare(applicationContext) != null) {
+            val helper = Intent(this, VpnPermissionActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val pi = PendingIntent.getActivity(
+                    this,
+                    2001,
+                    helper,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+                startActivityAndCollapse(pi)
+            } else {
+                @Suppress("DEPRECATION")
+                startActivityAndCollapse(helper)
+            }
+            return
+        }
+
         VpnController.toggleVpn(applicationContext)
         syncTileState()
     }

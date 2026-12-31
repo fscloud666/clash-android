@@ -128,12 +128,7 @@ fun NetworkDiagScreen(
             ) {
                 PRESET_DOMAINS.forEach { preset ->
                     AssistChip(
-                        onClick = {
-                            domainInput = preset
-                            if (vpnState == VpnState.RUNNING) {
-                                onDiagnose(preset)
-                            }
-                        },
+                        onClick = { domainInput = preset },
                         label = { Text(preset) }
                     )
                 }

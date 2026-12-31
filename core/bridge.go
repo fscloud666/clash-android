@@ -37,6 +37,7 @@ type SocketProtector interface {
 
 var (
 	mu           sync.Mutex
+	protectorMu  sync.RWMutex
 	running      bool
 	coreLoaded   bool
 	loadedCfgKey string
@@ -83,9 +84,9 @@ type rawProxyJSON struct {
 
 // SetSocketProtector registers the Android VpnService.protect(fd) callback on mihomo's dialer.
 func SetSocketProtector(p SocketProtector) {
-	mu.Lock()
+	protectorMu.Lock()
 	protector = p
-	mu.Unlock()
+	protectorMu.Unlock()
 
 	if p == nil {
 		dialer.DefaultSocketHook = nil
@@ -94,9 +95,9 @@ func SetSocketProtector(p SocketProtector) {
 
 	dialer.DefaultSocketHook = func(network, address string, conn syscall.RawConn) error {
 		return conn.Control(func(fd uintptr) {
-			mu.Lock()
+			protectorMu.RLock()
 			prot := protector
-			mu.Unlock()
+			protectorMu.RUnlock()
 			if prot != nil {
 				prot.Protect(int32(fd))
 			}
@@ -341,7 +342,7 @@ func UrlTest(groupName string, testURL string, timeoutMs int32) (string, error) 
 		testURL = defaultTestURL
 	}
 	if timeoutMs <= 0 {
-		timeoutMs = 6000
+		timeoutMs = 3500
 	}
 
 	proxies := tunnel.ProxiesWithProviders()
@@ -383,7 +384,7 @@ func UrlTestAll(testURL string, timeoutMs int32) (string, error) {
 		testURL = defaultTestURL
 	}
 	if timeoutMs <= 0 {
-		timeoutMs = 6000
+		timeoutMs = 3500
 	}
 
 	proxies := tunnel.ProxiesWithProviders()
@@ -451,7 +452,7 @@ func DiagnoseDomainJSON(rawDomain string, timeoutMs int32) string {
 		return string(b)
 	}
 	if timeoutMs <= 0 {
-		timeoutMs = 6000
+		timeoutMs = 3500
 	}
 
 	proxies := tunnel.ProxiesWithProviders()
@@ -639,6 +640,7 @@ func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, error) {
 		dnsMap["fake-ip-range"] = "198.18.0.1/16"
 	}
 	dnsMap["default-nameserver"] = []string{"223.5.5.5", "119.29.29.29", "8.8.8.8"}
+	dnsMap["proxy-server-nameserver"] = []string{"223.5.5.5", "119.29.29.29"}
 	if _, ok := dnsMap["direct-nameserver"]; !ok {
 		dnsMap["direct-nameserver"] = []string{"223.5.5.5", "119.29.29.29"}
 	}
@@ -652,10 +654,11 @@ func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, error) {
 	cfg["unified-delay"] = true
 	delete(cfg, "external-controller")
 
+	// Always expose local loopback mixed-port so in-app Speedtest & subscription updates can traverse the proxy
+	cfg["mixed-port"] = lanPortCfg
 	if allowLanCfg {
 		cfg["allow-lan"] = true
 		cfg["bind-address"] = "*"
-		cfg["mixed-port"] = lanPortCfg
 		if lanUserCfg != "" {
 			cfg["authentication"] = []string{fmt.Sprintf("%s:%s", lanUserCfg, lanPassCfg)}
 		} else {
@@ -663,6 +666,7 @@ func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, error) {
 		}
 	} else {
 		cfg["allow-lan"] = false
+		cfg["bind-address"] = "127.0.0.1"
 		delete(cfg, "authentication")
 	}
 

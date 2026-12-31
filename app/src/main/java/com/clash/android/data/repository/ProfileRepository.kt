@@ -1,8 +1,11 @@
 package com.clash.android.data.repository
 
 import android.content.Context
+import com.clash.android.ClashApp
 import com.clash.android.data.model.ProfileItem
+import com.clash.android.data.model.VpnState
 import com.clash.android.data.parser.NodeUriParser
+import com.clash.android.service.VpnController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -10,9 +13,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -138,41 +144,63 @@ class ProfileRepository(private val context: Context) {
         val contentDisposition: String?
     )
 
-    private fun fetchSubscriptionWithFallbackUA(url: String): FetchResult {
+    private suspend fun fetchSubscriptionWithFallbackUA(url: String): FetchResult {
+        val clients = mutableListOf(httpClient)
+        // If VPN is running, also allow fallback through Clash's local loopback mixed-port
+        if (VpnController.vpnState.value == VpnState.RUNNING) {
+            val app = context.applicationContext as? ClashApp
+            val settings = app?.settingsRepository?.getSnapshot()
+            val port = settings?.lanPort ?: 7890
+            val proxyClientBuilder = OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", port)))
+            if (settings != null && settings.allowLan && settings.lanUsername.isNotBlank()) {
+                val cred = Credentials.basic(settings.lanUsername, settings.lanPassword)
+                proxyClientBuilder.proxyAuthenticator { _, response ->
+                    response.request.newBuilder().header("Proxy-Authorization", cred).build()
+                }
+            }
+            clients.add(proxyClientBuilder.build())
+        }
+
         val userAgents = listOf(
             "clash.meta",
             "ClashMetaForAndroid/2.11.0",
             "ClashforWindows/0.20.39"
         )
-        var lastError: String = "下载订阅失败"
-        for (ua in userAgents) {
-            val request = Request.Builder()
-                .url(url)
-                .header("User-Agent", ua)
-                .build()
-            try {
-                httpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        lastError = "下载订阅失败: HTTP ${response.code}"
-                        return@use
+        var lastError = "下载订阅失败"
+        for (client in clients) {
+            for (ua in userAgents) {
+                val request = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", ua)
+                    .build()
+                try {
+                    client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            lastError = "下载订阅失败: HTTP ${response.code}"
+                            return@use
+                        }
+                        val body = response.body?.string().orEmpty()
+                        if (body.isBlank()) {
+                            lastError = "订阅返回内容为空"
+                            return@use
+                        }
+                        if (NodeUriParser.normalizeToClashYaml(body).isSuccess) {
+                            return FetchResult(
+                                body = body,
+                                userInfoHeader = response.header("Subscription-Userinfo"),
+                                contentDisposition = response.header("Content-Disposition")
+                            )
+                        } else {
+                            lastError = "订阅返回内容无法解析为 Clash 配置或节点列表"
+                        }
                     }
-                    val body = response.body?.string().orEmpty()
-                    if (body.isBlank()) {
-                        lastError = "订阅返回内容为空"
-                        return@use
-                    }
-                    if (NodeUriParser.normalizeToClashYaml(body).isSuccess) {
-                        return FetchResult(
-                            body = body,
-                            userInfoHeader = response.header("Subscription-Userinfo"),
-                            contentDisposition = response.header("Content-Disposition")
-                        )
-                    } else {
-                        lastError = "订阅返回内容无法解析为 Clash 配置或节点列表"
-                    }
+                } catch (e: Exception) {
+                    lastError = "网络请求失败: ${e.message}"
                 }
-            } catch (e: Exception) {
-                lastError = "网络请求失败: ${e.message}"
             }
         }
         error(lastError)

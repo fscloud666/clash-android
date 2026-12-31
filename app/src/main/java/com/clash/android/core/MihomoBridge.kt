@@ -97,7 +97,7 @@ object MihomoBridge {
         }
     }
 
-    fun diagnoseDomain(domain: String, timeoutMs: Int = 5000): DiagResult {
+    fun diagnoseDomain(domain: String, timeoutMs: Int = 4000): DiagResult {
         val cls = coreClass ?: return DiagResult(domain = domain, error = "内核未就绪")
         return runCatching {
             val raw = cls.getMethod(
@@ -163,7 +163,7 @@ object MihomoBridge {
     fun urlTest(
         groupName: String,
         testUrl: String = "https://www.gstatic.com/generate_204",
-        timeoutMs: Int = 6000
+        timeoutMs: Int = 3500
     ): Result<Map<String, Int>> {
         val cls = coreClass ?: return Result.success(emptyMap())
         return invokeCatching {
@@ -179,7 +179,7 @@ object MihomoBridge {
 
     fun urlTestAll(
         testUrl: String = "https://www.gstatic.com/generate_204",
-        timeoutMs: Int = 6000
+        timeoutMs: Int = 3500
     ): Result<Map<String, Int>> {
         val cls = coreClass ?: return Result.success(emptyMap())
         return invokeCatching {

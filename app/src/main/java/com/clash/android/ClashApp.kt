@@ -53,6 +53,7 @@ class ClashApp : Application() {
         }
     }
 
+    @Synchronized
     fun preloadGeoDatabases() {
         val homeDir = File(filesDir, "mihomo").apply { mkdirs() }
         val geoFiles = listOf("Country.mmdb", "ASN.mmdb", "geoip.dat", "geosite.dat")
@@ -60,8 +61,13 @@ class ClashApp : Application() {
             val target = File(homeDir, name)
             if (target.exists() && target.length() > 1024L) continue
             runCatching {
+                val tmp = File(homeDir, "$name.tmp")
                 assets.open(name).use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
+                    tmp.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (!tmp.renameTo(target)) {
+                    tmp.copyTo(target, overwrite = true)
+                    tmp.delete()
                 }
             }
         }

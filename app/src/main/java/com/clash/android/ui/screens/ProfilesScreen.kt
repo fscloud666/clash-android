@@ -317,22 +317,22 @@ private fun ImportSubscriptionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("导入订阅或节点链接") },
+        title = { Text("添加订阅") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("配置名称（可选）") },
+                    label = { Text("名称（可选）") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text("订阅链接或单/多行节点链接") },
-                    placeholder = { Text("支持 https:// 订阅，或 vmess / vless / ss / trojan / hy2 链接") },
-                    maxLines = 5,
+                    label = { Text("Clash 订阅链接") },
+                    placeholder = { Text("https://...") },
+                    maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
             }

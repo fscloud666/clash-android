@@ -46,6 +46,7 @@ class ClashVpnService : VpnService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var tunInterface: ParcelFileDescriptor? = null
+    private var startJob: Job? = null
     private var statsJob: Job? = null
 
     override fun onCreate() {
@@ -55,7 +56,7 @@ class ClashVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> stopTunnel()
+            ACTION_STOP -> stopTunnelAsync()
             // Handle manual start, system Always-On VPN (SERVICE_INTERFACE), and sticky restart (null)
             ACTION_START, SERVICE_INTERFACE, null -> startTunnel()
         }
@@ -63,12 +64,12 @@ class ClashVpnService : VpnService() {
     }
 
     override fun onRevoke() {
-        stopTunnel()
+        stopTunnelAsync()
         super.onRevoke()
     }
 
     override fun onDestroy() {
-        stopTunnel()
+        stopTunnelSync()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -86,7 +87,8 @@ class ClashVpnService : VpnService() {
 
         startForegroundCompat(buildNotification("正在连接..."))
 
-        serviceScope.launch {
+        startJob?.cancel()
+        startJob = serviceScope.launch {
             try {
                 val app = application as ClashApp
                 val settings = app.settingsRepository.getSnapshot()
@@ -222,10 +224,18 @@ class ClashVpnService : VpnService() {
 
     private fun failAndStop(reason: String) {
         VpnController.reportError(reason)
-        stopTunnel()
+        stopTunnelSync()
     }
 
-    private fun stopTunnel() {
+    private fun stopTunnelAsync() {
+        startJob?.cancel()
+        startJob = null
+        serviceScope.launch {
+            stopTunnelSync()
+        }
+    }
+
+    private fun stopTunnelSync() {
         statsJob?.cancel()
         statsJob = null
 

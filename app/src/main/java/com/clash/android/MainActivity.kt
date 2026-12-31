@@ -252,6 +252,8 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
 
                 composable(ROUTE_SPEED_TEST) {
                     SpeedTestScreen(
+                        vpnState = vpnState,
+                        settings = settings,
                         onBack = { navController.popBackStack() }
                     )
                 }

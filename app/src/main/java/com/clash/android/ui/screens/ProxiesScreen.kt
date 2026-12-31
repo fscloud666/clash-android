@@ -429,21 +429,21 @@ private fun ImportSingleNodeDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("导入单节点 / 节点链接") },
+        title = { Text("添加节点") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("备注名称（可选）") },
+                    label = { Text("名称（可选）") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = uriText,
                     onValueChange = { uriText = it },
-                    label = { Text("节点链接（支持多行）") },
-                    placeholder = { Text("vmess://、vless://、ss://、trojan://、hy2://") },
+                    label = { Text("节点链接") },
+                    placeholder = { Text("支持 VLESS / VMess / HY2 / Trojan / SS 链接") },
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth()
                 )

@@ -222,7 +222,8 @@ object NodeUriParser {
             sb.appendLine("    tls: true")
             sb.appendLine("    skip-cert-verify: true")
             if (sni.isNotBlank()) sb.appendLine("    servername: ${yamlQuote(sni)}")
-            if (fp.isNotBlank()) sb.appendLine("    client-fingerprint: ${yamlQuote(fp)}")
+            val resolvedFp = fp.ifBlank { if (security == "reality") "chrome" else "" }
+            if (resolvedFp.isNotBlank()) sb.appendLine("    client-fingerprint: ${yamlQuote(resolvedFp)}")
             if (security == "reality" && pbk.isNotBlank()) {
                 sb.appendLine("    reality-opts:")
                 sb.appendLine("      public-key: ${yamlQuote(pbk)}")
@@ -386,7 +387,9 @@ object NodeUriParser {
             sb.appendLine("      - ${yamlQuote(name)}")
         }
         sb.appendLine("rules:")
+        sb.appendLine("  - GEOSITE,private,DIRECT")
         sb.appendLine("  - GEOIP,LAN,DIRECT,no-resolve")
+        sb.appendLine("  - GEOSITE,cn,DIRECT")
         sb.appendLine("  - GEOIP,CN,DIRECT")
         sb.appendLine("  - MATCH,🚀 节点选择")
         return sb.toString()

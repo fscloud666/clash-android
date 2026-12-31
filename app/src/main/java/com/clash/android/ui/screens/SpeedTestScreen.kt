@@ -36,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.clash.android.data.model.AppSettings
+import com.clash.android.data.model.VpnState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -47,10 +49,13 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -74,6 +79,8 @@ private const val CHROME_UA =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SpeedTestScreen(
+    vpnState: VpnState,
+    settings: AppSettings,
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -106,11 +113,23 @@ fun SpeedTestScreen(
         serverInfo = "匹配最近测速节点..."
 
         testJob = scope.launch {
-            val client = OkHttpClient.Builder()
+            val clientBuilder = OkHttpClient.Builder()
                 .connectTimeout(8, TimeUnit.SECONDS)
                 .readTimeout(12, TimeUnit.SECONDS)
                 .writeTimeout(12, TimeUnit.SECONDS)
-                .build()
+
+            // Route Speedtest through Clash's local loopback mixed-port when VPN is active
+            // (since Clash app itself is excluded from Android VpnService to prevent routing loops)
+            if (vpnState == VpnState.RUNNING) {
+                clientBuilder.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", settings.lanPort)))
+                if (settings.allowLan && settings.lanUsername.isNotBlank()) {
+                    val cred = Credentials.basic(settings.lanUsername, settings.lanPassword)
+                    clientBuilder.proxyAuthenticator { _, response ->
+                        response.request.newBuilder().header("Proxy-Authorization", cred).build()
+                    }
+                }
+            }
+            val client = clientBuilder.build()
 
             try {
                 // Phase 1: Try Ookla Speedtest closest server, seamlessly fall back to Cloudflare Edge on 403
