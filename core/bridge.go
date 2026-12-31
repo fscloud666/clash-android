@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os"
 	"sort"
 	"strings"
@@ -17,6 +18,8 @@ import (
 	"github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub"
 	"github.com/metacubex/mihomo/hub/executor"
+	LC "github.com/metacubex/mihomo/listener/config"
+	"github.com/metacubex/mihomo/listener/sing_tun"
 	"github.com/metacubex/mihomo/tunnel"
 	"github.com/metacubex/mihomo/tunnel/statistic"
 	"gopkg.in/yaml.v3"
@@ -30,9 +33,11 @@ type SocketProtector interface {
 }
 
 var (
-	mu        sync.Mutex
-	running   bool
-	protector SocketProtector
+	mu          sync.Mutex
+	running     bool
+	protector   SocketProtector
+	tunListener *sing_tun.Listener
+	groupOrder  map[string]int
 )
 
 type ProxyGroupDTO struct {
@@ -69,8 +74,7 @@ func SetSocketProtector(p SocketProtector) {
 	}
 
 	dialer.DefaultSocketHook = func(network, address string, conn syscall.RawConn) error {
-		var controlErr error
-		err := conn.Control(func(fd uintptr) {
+		return conn.Control(func(fd uintptr) {
 			mu.Lock()
 			prot := protector
 			mu.Unlock()
@@ -78,14 +82,10 @@ func SetSocketProtector(p SocketProtector) {
 				prot.Protect(int32(fd))
 			}
 		})
-		if err != nil {
-			return err
-		}
-		return controlErr
 	}
 }
 
-// Start boots the mihomo core with the given home directory, YAML config path, and Android TUN fd.
+// Start boots the mihomo core and explicitly binds sing_tun to the Android VpnService TUN fd.
 func Start(homeDir string, configPath string, tunFd int32) error {
 	mu.Lock()
 	defer mu.Unlock()
@@ -97,6 +97,12 @@ func Start(homeDir string, configPath string, tunFd int32) error {
 		return fmt.Errorf("create homeDir: %w", err)
 	}
 
+	// Clean up any previous TUN listener before restarting
+	if tunListener != nil {
+		_ = tunListener.Close()
+		tunListener = nil
+	}
+
 	constant.SetHomeDir(homeDir)
 	constant.SetConfig(configPath)
 
@@ -105,23 +111,49 @@ func Start(homeDir string, configPath string, tunFd int32) error {
 		return fmt.Errorf("read config: %w", err)
 	}
 
-	patchedCfg, err := patchAndroidConfig(rawCfg, tunFd)
+	patchedCfg, orderMap, err := patchAndroidConfig(rawCfg)
 	if err != nil {
 		return fmt.Errorf("patch config: %w", err)
 	}
+	groupOrder = orderMap
 
 	if err := hub.Parse(patchedCfg); err != nil {
 		return fmt.Errorf("mihomo parse/start failed: %w", err)
+	}
+
+	// Explicitly attach sing_tun to Android's VpnService file descriptor so any error is surfaced immediately
+	if tunFd > 0 {
+		tunOpts := LC.Tun{
+			Enable:              true,
+			Stack:               constant.TunGVisor,
+			DNSHijack:           []string{"any:53", "tcp://any:53"},
+			AutoRoute:           false,
+			AutoDetectInterface: false,
+			MTU:                 9000,
+			Inet4Address:        []netip.Prefix{netip.MustParsePrefix("172.19.0.1/30")},
+			FileDescriptor:      int(tunFd),
+		}
+		l, err := sing_tun.New(tunOpts, tunnel.Tunnel)
+		if err != nil {
+			executor.Shutdown()
+			return fmt.Errorf("启动 Android TUN 失败: %w", err)
+		}
+		tunListener = l
 	}
 
 	running = true
 	return nil
 }
 
-// Stop shuts down active connections and releases mihomo listeners.
+// Stop shuts down active TUN listener, connections, and mihomo listeners.
 func Stop() error {
 	mu.Lock()
 	defer mu.Unlock()
+
+	if tunListener != nil {
+		_ = tunListener.Close()
+		tunListener = nil
+	}
 
 	if !running {
 		return nil
@@ -155,8 +187,7 @@ func GetMode() string {
 	return tunnel.Mode().String()
 }
 
-// GetProxiesJSON returns all proxy groups and their latest node latencies as JSON.
-// Uses mihomo's own MarshalJSON to avoid fragile concrete type assertions.
+// GetProxiesJSON returns all proxy groups in the exact order defined in the user's YAML file.
 func GetProxiesJSON() string {
 	proxies := tunnel.Proxies()
 	groups := make([]ProxyGroupDTO, 0)
@@ -197,12 +228,18 @@ func GetProxiesJSON() string {
 		})
 	}
 
+	mu.Lock()
+	order := groupOrder
+	mu.Unlock()
+
 	sort.Slice(groups, func(i, j int) bool {
-		// Put Selector groups first for convenience
-		iSel := strings.EqualFold(groups[i].Type, "Selector")
-		jSel := strings.EqualFold(groups[j].Type, "Selector")
-		if iSel != jSel {
-			return iSel
+		idxI, okI := order[groups[i].Name]
+		idxJ, okJ := order[groups[j].Name]
+		if okI && okJ {
+			return idxI < idxJ
+		}
+		if okI != okJ {
+			return okI
 		}
 		return groups[i].Name < groups[j].Name
 	})
@@ -314,59 +351,58 @@ func CoreVersion() string {
 	return "mihomo " + constant.Version
 }
 
-// patchAndroidConfig cleanly merges Android TUN (gvisor + matching 172.19.0.1/30 + file-descriptor)
-// and DNS defaults without causing duplicate YAML key errors.
-func patchAndroidConfig(rawYAML []byte, tunFd int32) ([]byte, error) {
+// patchAndroidConfig extracts the original YAML proxy-groups order, disables YAML-side TUN
+// (since we bind sing_tun explicitly to the Android fd), and ensures fast domestic bootstrap DNS.
+func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, error) {
 	cfg := make(map[string]any)
 	if err := yaml.Unmarshal(rawYAML, &cfg); err != nil {
-		return nil, fmt.Errorf("YAML 格式无效: %w", err)
+		return nil, nil, fmt.Errorf("YAML 格式无效: %w", err)
 	}
 
-	// Ensure DNS is enabled so dns-hijack on Android TUN can resolve domains properly
+	// Preserve exact YAML proxy-groups order
+	orderMap := make(map[string]int)
+	if rawGroups, ok := cfg["proxy-groups"].([]any); ok {
+		for idx, item := range rawGroups {
+			if m, ok := item.(map[string]any); ok {
+				if name, ok := m["name"].(string); ok && name != "" {
+					orderMap[name] = idx
+				}
+			}
+		}
+	}
+
+	// Disable YAML-level tun so hub.Parse doesn't conflict with our explicit sing_tun listener
+	delete(cfg, "tun")
+
+	// Ensure DNS works reliably on Android (including China 5G/Wi-Fi where 8.8.8.8 may be unreachable directly)
 	dnsMap, _ := cfg["dns"].(map[string]any)
 	if dnsMap == nil {
 		dnsMap = make(map[string]any)
 	}
 	dnsMap["enable"] = true
-	dnsMap["listen"] = "0.0.0.0:1053"
-	if _, ok := dnsMap["enhanced-mode"]; !ok {
-		dnsMap["enhanced-mode"] = "fake-ip"
-	}
+	dnsMap["ipv6"] = false
+	dnsMap["enhanced-mode"] = "fake-ip"
 	if _, ok := dnsMap["fake-ip-range"]; !ok {
 		dnsMap["fake-ip-range"] = "198.18.0.1/16"
 	}
-	if _, ok := dnsMap["nameserver"]; !ok {
-		dnsMap["nameserver"] = []string{"223.5.5.5", "119.29.29.29", "8.8.8.8"}
+	dnsMap["default-nameserver"] = []string{"223.5.5.5", "119.29.29.29", "8.8.8.8"}
+	if _, ok := dnsMap["direct-nameserver"]; !ok {
+		dnsMap["direct-nameserver"] = []string{"223.5.5.5", "119.29.29.29"}
 	}
-	if _, ok := dnsMap["default-nameserver"]; !ok {
-		dnsMap["default-nameserver"] = []string{"223.5.5.5", "119.29.29.29", "8.8.8.8"}
+	if _, ok := dnsMap["nameserver"]; !ok {
+		dnsMap["nameserver"] = []string{"223.5.5.5", "119.29.29.29", "https://doh.pub/dns-query"}
 	}
 	cfg["dns"] = dnsMap
 
 	// Avoid blocking startup on external geo database downloads
 	cfg["geo-auto-update"] = false
 
-	// Enable local-only external controller (127.0.0.1:9090) for Web Rule/Policy Panel (MetaCubeXD / Yacd)
-	cfg["external-controller"] = "127.0.0.1:9090"
-	cfg["secret"] = ""
-
-	if tunFd > 0 {
-		cfg["tun"] = map[string]any{
-			"enable":                true,
-			"device":                "tun0",
-			"stack":                 "gvisor",
-			"mtu":                   9000,
-			"inet4-address":         []string{"172.19.0.1/30"},
-			"dns-hijack":            []string{"any:53", "tcp://any:53"},
-			"auto-route":            false,
-			"auto-detect-interface": false,
-			"file-descriptor":       int(tunFd),
-		}
-	}
+	// Keep minimal: no external controller needed
+	delete(cfg, "external-controller")
 
 	out, err := yaml.Marshal(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("marshal patched YAML: %w", err)
+		return nil, nil, fmt.Errorf("marshal patched YAML: %w", err)
 	}
-	return out, nil
+	return out, orderMap, nil
 }

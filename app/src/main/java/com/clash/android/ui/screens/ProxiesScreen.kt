@@ -1,7 +1,5 @@
 package com.clash.android.ui.screens
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -49,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,7 +64,6 @@ fun ProxiesScreen(
     onImportSingleNodes: (name: String, uriText: String) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
-    val context = LocalContext.current
     var selectedGroupName by remember { mutableStateOf<String?>(null) }
     var sortByDelay by remember { mutableStateOf(false) }
     var showImportNodeDialog by remember { mutableStateOf(false) }
@@ -128,21 +123,6 @@ fun ProxiesScreen(
                             )
                         }
                     }
-                }
-                IconButton(onClick = {
-                    if (!isLive) {
-                        onShowMessage("请先启动代理后再打开 Web 规则面板")
-                    } else {
-                        val url = "https://metacubex.github.io/metacubexd/#/setup?hostname=127.0.0.1&port=9090"
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                        }
-                    }
-                }) {
-                    Icon(
-                        imageVector = Icons.Rounded.OpenInBrowser,
-                        contentDescription = "打开 Web 规则面板"
-                    )
                 }
                 IconButton(onClick = { showImportNodeDialog = true }) {
                     Icon(

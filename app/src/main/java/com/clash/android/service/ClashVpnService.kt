@@ -146,13 +146,7 @@ class ClashVpnService : VpnService() {
             .addDnsServer(TUN_DNS_V4)
             .setBlocking(false)
 
-        if (settings.bypassPrivateNetworks) {
-            // Route public traffic through TUN while letting RFC1918 LAN bypass directly
-            builder.addRoute("0.0.0.0", 1)
-            builder.addRoute("128.0.0.0", 1)
-        } else {
-            builder.addRoute("0.0.0.0", 0)
-        }
+        builder.addRoute("0.0.0.0", 0)
 
         if (settings.ipv6Enabled) {
             builder.addAddress(TUN_ADDRESS_V6, 126)

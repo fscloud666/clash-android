@@ -1,7 +1,5 @@
 package com.clash.android.ui.screens
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +23,6 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Card
@@ -48,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,10 +71,8 @@ fun DashboardScreen(
     onSelectMode: (ProxyMode) -> Unit,
     onOpenProfiles: () -> Unit,
     onOpenPerAppProxy: () -> Unit,
-    onDismissError: () -> Unit,
-    onShowMessage: (String) -> Unit
+    onDismissError: () -> Unit
 ) {
-    val context = LocalContext.current
     val isRunning = vpnState == VpnState.RUNNING
     val isTransitioning = vpnState == VpnState.STARTING || vpnState == VpnState.STOPPING
 
@@ -285,24 +279,6 @@ fun DashboardScreen(
             title = "分应用代理",
             subtitle = perAppSummary,
             onClick = onOpenPerAppProxy
-        )
-
-        // Quick Shortcut: Web Rule & Policy Panel (MetaCubeXD)
-        QuickInfoRowCard(
-            icon = Icons.Rounded.OpenInBrowser,
-            title = "规则与分流面板（Web UI）",
-            subtitle = if (isRunning) "127.0.0.1:9090 · 点击管理规则、分流与连接"
-            else "启动代理后点击打开 MetaCubeXD 面板",
-            onClick = {
-                if (!isRunning) {
-                    onShowMessage("请先启动代理后再打开 Web 规则面板")
-                } else {
-                    val url = "https://metacubex.github.io/metacubexd/#/setup?hostname=127.0.0.1&port=9090"
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                    }
-                }
-            }
         )
     }
 }

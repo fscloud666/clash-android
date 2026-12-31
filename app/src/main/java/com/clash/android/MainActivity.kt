@@ -155,8 +155,7 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
                         onSelectMode = vm::setProxyMode,
                         onOpenProfiles = { navController.navigate(TopTab.PROFILES.route) },
                         onOpenPerAppProxy = { navController.navigate(ROUTE_PER_APP_PROXY) },
-                        onDismissError = vm::clearError,
-                        onShowMessage = vm::showMessage
+                        onDismissError = vm::clearError
                     )
                 }
 
