@@ -123,6 +123,7 @@ class ClashVpnService : VpnService() {
                 app.preloadGeoDatabases()
                 MihomoBridge.setAllowLan(settings.allowLan)
                 MihomoBridge.setLanAuth(settings.lanPort, settings.lanUsername, settings.lanPassword)
+                MihomoBridge.setAdBlockMode(settings.adBlockMode.coreValue)
                 val warmResult = MihomoBridge.warmUp(homeDir.absolutePath, configFile.absolutePath)
                 if (warmResult.isFailure) {
                     failAndStop(warmResult.exceptionOrNull()?.message ?: "mihomo 配置解析失败")

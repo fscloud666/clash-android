@@ -18,6 +18,12 @@ enum class PerAppProxyMode(val label: String, val description: String) {
     PROXY("白名单模式（仅代理选中应用）", "仅选中的应用走代理，其余应用直连")
 }
 
+enum class AdBlockMode(val coreValue: String, val label: String, val hint: String) {
+    OFF("off", "关闭", "未开启"),
+    LIGHT("light", "轻度", "秋风规则 · 低误杀"),
+    STRONG("strong", "增强", "秋风 + 全量规则")
+}
+
 enum class ThemeMode(val label: String) {
     SYSTEM("跟随系统"),
     LIGHT("浅色"),
@@ -89,6 +95,7 @@ data class InstalledAppInfo(
 
 data class AppSettings(
     val proxyMode: ProxyMode = ProxyMode.RULE,
+    val adBlockMode: AdBlockMode = AdBlockMode.OFF,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val perAppEnabled: Boolean = false,
     val perAppMode: PerAppProxyMode = PerAppProxyMode.BYPASS,

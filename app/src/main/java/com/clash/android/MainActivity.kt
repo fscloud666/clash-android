@@ -159,6 +159,7 @@ private fun ClashRoot(vm: MainViewModel = viewModel()) {
                         lastError = lastError,
                         onToggleVpn = vm::toggleVpn,
                         onSelectMode = vm::setProxyMode,
+                        onSelectAdBlockMode = vm::setAdBlockMode,
                         onOpenNodeRouting = { navController.navigate(ROUTE_NODE_ROUTING) },
                         onOpenAppRouting = { navController.navigate(ROUTE_PER_APP_PROXY) },
                         onDismissError = vm::clearError

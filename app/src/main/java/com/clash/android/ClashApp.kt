@@ -45,6 +45,7 @@ class ClashApp : Application() {
                         if (cfgFile.exists()) {
                             MihomoBridge.setAllowLan(settings.allowLan)
                             MihomoBridge.setLanAuth(settings.lanPort, settings.lanUsername, settings.lanPassword)
+                            MihomoBridge.setAdBlockMode(settings.adBlockMode.coreValue)
                             val homeDir = File(filesDir, "mihomo").apply { mkdirs() }.absolutePath
                             if (MihomoBridge.warmUp(homeDir, cfgFile.absolutePath).isSuccess) {
                                 VpnController.refreshProxies()
@@ -59,7 +60,14 @@ class ClashApp : Application() {
     @Synchronized
     fun preloadGeoDatabases() {
         val homeDir = File(filesDir, "mihomo").apply { mkdirs() }
-        val geoFiles = listOf("Country.mmdb", "ASN.mmdb", "geoip.dat", "geosite.dat")
+        val geoFiles = listOf(
+            "Country.mmdb",
+            "ASN.mmdb",
+            "geoip.dat",
+            "geosite.dat",
+            "ad_awavenue.mrs",
+            "ad_meta.mrs"
+        )
         for (name in geoFiles) {
             val target = File(homeDir, name)
             if (target.exists() && target.length() > 1024L) continue

@@ -68,6 +68,14 @@ object MihomoBridge {
         }
     }
 
+    fun setAdBlockMode(mode: String): Result<Unit> {
+        val cls = coreClass ?: return Result.success(Unit)
+        return invokeCatching {
+            cls.getMethod("setAdBlockMode", String::class.java).invoke(null, mode)
+            Unit
+        }
+    }
+
     fun setAllowLan(enabled: Boolean): Result<Unit> {
         val cls = coreClass ?: return Result.success(Unit)
         return invokeCatching {

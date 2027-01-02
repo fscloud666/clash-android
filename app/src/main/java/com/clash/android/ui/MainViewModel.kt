@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.clash.android.ClashApp
 import com.clash.android.core.MihomoBridge
+import com.clash.android.data.model.AdBlockMode
 import com.clash.android.data.model.AppSettings
 import com.clash.android.data.model.DiagResult
 import com.clash.android.data.model.InstalledAppInfo
@@ -113,6 +114,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setAdBlockMode(mode: AdBlockMode) {
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsRepo.setAdBlockMode(mode)
+            val res = MihomoBridge.setAdBlockMode(mode.coreValue)
+            if (res.isFailure) {
+                _snackbarMessage.value = res.exceptionOrNull()?.message ?: "切换去广告模式失败"
+            } else if (vpnState.value == VpnState.RUNNING) {
+                _snackbarMessage.value = "去广告已切换：${mode.label}（已生效）"
+            }
+        }
+    }
+
     private suspend fun ensureCoreWarmedUp(): Boolean {
         if (!MihomoBridge.isCoreAvailable) return false
         if (vpnState.value == VpnState.RUNNING) return true
@@ -125,6 +138,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val s = settings.value
         MihomoBridge.setAllowLan(s.allowLan)
         MihomoBridge.setLanAuth(s.lanPort, s.lanUsername, s.lanPassword)
+        MihomoBridge.setAdBlockMode(s.adBlockMode.coreValue)
         val homeDir = File(app.filesDir, "mihomo").apply { mkdirs() }.absolutePath
         return MihomoBridge.warmUp(homeDir, cfgFile.absolutePath).isSuccess
     }

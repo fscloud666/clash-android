@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.clash.android.core.MihomoBridge
+import com.clash.android.data.model.AdBlockMode
 import com.clash.android.data.model.AppSettings
 import com.clash.android.data.model.LeafNode
 import com.clash.android.data.model.ProfileItem
@@ -71,6 +73,7 @@ fun DashboardScreen(
     lastError: String?,
     onToggleVpn: () -> Unit,
     onSelectMode: (ProxyMode) -> Unit,
+    onSelectAdBlockMode: (AdBlockMode) -> Unit,
     onOpenNodeRouting: () -> Unit,
     onOpenAppRouting: () -> Unit,
     onDismissError: () -> Unit
@@ -246,6 +249,67 @@ fun DashboardScreen(
                     ),
                     label = { Text(mode.label) }
                 )
+            }
+        }
+
+        // Slim Flat Ad-Block Strip (right above 2x2 grid)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = if (settings.adBlockMode == AdBlockMode.OFF) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "去广告",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = settings.adBlockMode.hint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (settings.adBlockMode == AdBlockMode.OFF) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        }
+                    )
+                }
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    AdBlockMode.entries.forEachIndexed { index, mode ->
+                        SegmentedButton(
+                            selected = settings.adBlockMode == mode,
+                            onClick = { onSelectAdBlockMode(mode) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = AdBlockMode.entries.size
+                            ),
+                            label = { Text(mode.label) }
+                        )
+                    }
+                }
             }
         }
 

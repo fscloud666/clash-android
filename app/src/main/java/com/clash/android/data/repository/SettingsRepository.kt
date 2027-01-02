@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.clash.android.data.model.AdBlockMode
 import com.clash.android.data.model.AppSettings
 import com.clash.android.data.model.PerAppProxyMode
 import com.clash.android.data.model.ProxyMode
@@ -23,6 +24,7 @@ class SettingsRepository(private val context: Context) {
 
     private object Keys {
         val PROXY_MODE = stringPreferencesKey("proxy_mode")
+        val AD_BLOCK_MODE = stringPreferencesKey("ad_block_mode")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val PER_APP_ENABLED = booleanPreferencesKey("per_app_enabled")
         val PER_APP_MODE = stringPreferencesKey("per_app_mode")
@@ -43,6 +45,9 @@ class SettingsRepository(private val context: Context) {
             proxyMode = runCatching {
                 ProxyMode.valueOf(prefs[Keys.PROXY_MODE] ?: ProxyMode.RULE.name)
             }.getOrDefault(ProxyMode.RULE),
+            adBlockMode = runCatching {
+                AdBlockMode.valueOf(prefs[Keys.AD_BLOCK_MODE] ?: AdBlockMode.OFF.name)
+            }.getOrDefault(AdBlockMode.OFF),
             themeMode = runCatching {
                 ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name)
             }.getOrDefault(ThemeMode.SYSTEM),
@@ -67,6 +72,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setProxyMode(mode: ProxyMode) {
         context.settingsDataStore.edit { it[Keys.PROXY_MODE] = mode.name }
+    }
+
+    suspend fun setAdBlockMode(mode: AdBlockMode) {
+        context.settingsDataStore.edit { it[Keys.AD_BLOCK_MODE] = mode.name }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {

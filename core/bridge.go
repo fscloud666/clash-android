@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -58,6 +59,9 @@ var (
 	lanPortCfg            int = 7890
 	lanUserCfg            string
 	lanPassCfg            string
+	adBlockModeCfg        string = "off"
+	lastHomeDir           string
+	lastConfigPath        string
 	updatingRuleProviders atomic.Bool
 )
 
@@ -121,6 +125,34 @@ func SetSocketProtector(p SocketProtector) {
 			}
 		})
 	}
+}
+
+// SetAdBlockMode configures built-in ad-blocking ("off", "light", "strong") and hot-reloads
+// the active mihomo ruleset immediately if VPN is currently running (without dropping TUN).
+func SetAdBlockMode(mode string) error {
+	normalized := strings.ToLower(strings.TrimSpace(mode))
+	switch normalized {
+	case "light", "strong":
+	default:
+		normalized = "off"
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if adBlockModeCfg == normalized {
+		return nil
+	}
+	adBlockModeCfg = normalized
+
+	if running && lastHomeDir != "" && lastConfigPath != "" {
+		prevMode := tunnel.Mode()
+		if err := ensureConfigLoadedLocked(lastHomeDir, lastConfigPath); err != nil {
+			return err
+		}
+		tunnel.SetMode(prevMode)
+		go refreshEmptyRuleProviders()
+	}
+	return nil
 }
 
 // SetAllowLan configures LAN/Hotspot mixed-port sharing.
@@ -988,7 +1020,7 @@ func ensureConfigLoadedLocked(homeDir string, configPath string) error {
 	}
 
 	sum := sha256.Sum256(rawCfg)
-	cfgKey := fmt.Sprintf("%s|%v|%d|%s|%s", hex.EncodeToString(sum[:8]), allowLanCfg, lanPortCfg, lanUserCfg, lanPassCfg)
+	cfgKey := fmt.Sprintf("%s|%v|%d|%s|%s|%s", hex.EncodeToString(sum[:8]), allowLanCfg, lanPortCfg, lanUserCfg, lanPassCfg, adBlockModeCfg)
 
 	if coreLoaded && loadedCfgKey == cfgKey {
 		return nil
@@ -997,7 +1029,7 @@ func ensureConfigLoadedLocked(homeDir string, configPath string) error {
 	constant.SetHomeDir(homeDir)
 	constant.SetConfig(configPath)
 
-	patchedCfg, gOrderMap, pOrderMap, err := patchAndroidConfig(rawCfg)
+	patchedCfg, gOrderMap, pOrderMap, err := patchAndroidConfig(rawCfg, homeDir)
 	if err != nil {
 		return fmt.Errorf("patch config: %w", err)
 	}
@@ -1011,12 +1043,14 @@ func ensureConfigLoadedLocked(homeDir string, configPath string) error {
 	coreLoaded = true
 	loadedCfgKey = cfgKey
 	lastPatchedCfg = patchedCfg
+	lastHomeDir = homeDir
+	lastConfigPath = configPath
 	return nil
 }
 
 // patchAndroidConfig extracts the original YAML proxy-groups & proxies order, disables YAML-side TUN,
-// ensures fast domestic bootstrap DNS, enables unified-delay, and applies LAN sharing settings.
-func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, map[string]int, error) {
+// ensures fast domestic bootstrap DNS, injects optional ad-blocking rules, enables unified-delay, and applies LAN sharing settings.
+func patchAndroidConfig(rawYAML []byte, homeDir string) ([]byte, map[string]int, map[string]int, error) {
 	cfg := make(map[string]any)
 	if err := yaml.Unmarshal(rawYAML, &cfg); err != nil {
 		return nil, nil, nil, fmt.Errorf("YAML 格式无效: %w", err)
@@ -1094,6 +1128,50 @@ func patchAndroidConfig(rawYAML []byte) ([]byte, map[string]int, map[string]int,
 	cfg["tcp-concurrent"] = false
 	cfg["find-process-mode"] = "off"
 	delete(cfg, "external-controller")
+
+	// Inject optional built-in offline+auto-updating MRS ad-blocking rules using instant REJECT
+	if adBlockModeCfg == "light" || adBlockModeCfg == "strong" {
+		ruleProviders, _ := cfg["rule-providers"].(map[string]any)
+		if ruleProviders == nil {
+			ruleProviders = make(map[string]any)
+		}
+		prependRules := make([]any, 0, 2)
+
+		if _, err := os.Stat(filepath.Join(homeDir, "ad_awavenue.mrs")); err == nil {
+			ruleProviders["clash_ad_awavenue"] = map[string]any{
+				"type":     "http",
+				"behavior": "domain",
+				"format":   "mrs",
+				"url":      "https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters/AWAvenue-Ads-Rule-Clash.mrs",
+				"path":     "./ad_awavenue.mrs",
+				"interval": 86400,
+			}
+			prependRules = append(prependRules, "RULE-SET,clash_ad_awavenue,REJECT")
+		}
+
+		if adBlockModeCfg == "strong" {
+			if _, err := os.Stat(filepath.Join(homeDir, "ad_meta.mrs")); err == nil {
+				ruleProviders["clash_ad_meta"] = map[string]any{
+					"type":     "http",
+					"behavior": "domain",
+					"format":   "mrs",
+					"url":      "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-ads-all.mrs",
+					"path":     "./ad_meta.mrs",
+					"interval": 86400,
+				}
+				prependRules = append(prependRules, "RULE-SET,clash_ad_meta,REJECT")
+			}
+		}
+
+		if len(prependRules) > 0 {
+			cfg["rule-providers"] = ruleProviders
+			existingRules, _ := cfg["rules"].([]any)
+			merged := make([]any, 0, len(prependRules)+len(existingRules))
+			merged = append(merged, prependRules...)
+			merged = append(merged, existingRules...)
+			cfg["rules"] = merged
+		}
+	}
 
 	// Always expose local loopback mixed-port so in-app Speedtest & subscription updates can traverse the proxy
 	cfg["mixed-port"] = lanPortCfg

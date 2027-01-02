@@ -43,7 +43,7 @@ jobs:
           chmod +x scripts/build-core.sh
           ./scripts/build-core.sh
 
-      - name: Bundle Geo databases (Country, ASN, GeoIP, GeoSite) into Android assets
+      - name: Bundle Geo & AdBlock databases (Country, ASN, GeoIP, GeoSite, AWAvenue, MetaAds) into Android assets
         run: |
           mkdir -p app/src/main/assets
           curl -fsSL -o app/src/main/assets/Country.mmdb \
@@ -54,6 +54,10 @@ jobs:
             https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/geoip-lite.dat
           curl -fsSL -o app/src/main/assets/geosite.dat \
             https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/geosite.dat
+          curl -fsSL -o app/src/main/assets/ad_awavenue.mrs \
+            https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters/AWAvenue-Ads-Rule-Clash.mrs
+          curl -fsSL -o app/src/main/assets/ad_meta.mrs \
+            https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-ads-all.mrs
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -104,6 +108,7 @@ jobs:
             - **「全部节点」平铺与未连接直测**：「节点」页直接平铺展示配置内所有真实节点，导入后无需开启代理即可直接测速与切换主出口；支持单节点与订阅链接留空名称时自动提取原名。
             - **更稳更准的延迟测速**：默认切换为低开销 Cloudflare HTTP 204 测速并带 HTTPS 自动重试，优化连接保护时机，大幅减少超时与抖动。
             - **「节点分流」与「应用分流」**：首页「节点分流」按 YAML 原顺序管理各策略组并内置「域名检测」（修复远程规则集加载与嵌套测速）；「应用分流」黑白名单新增清晰逻辑提示。
+            - **内置三档去广告**：首页新增扁平去广告模块（关闭 / 轻度秋风规则 / 增强双规则），离线 `.mrs` 内置秒开 + 联网自动保鲜，采用 `REJECT` 秒拒不卡开屏并支持热切换。
 
             直接下载下方 **`Clash-v1.1.apk`** 安装即可（如提示签名冲突，先卸载旧版再装）。
           prerelease: false
