@@ -64,7 +64,7 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Build & Sign Official Release APK (v1.1)
+      - name: Build & Sign Official Release APK (v1.2)
         run: |
           gradle assembleRelease
           mkdir -p dist
@@ -82,35 +82,35 @@ jobs:
             --ks-key-alias clash \
             --ks-pass pass:clash123456 \
             --key-pass pass:clash123456 \
-            --out dist/Clash-v1.1.apk \
+            --out dist/Clash-v1.2.apk \
             dist/Clash-aligned.apk
           rm -f dist/Clash-aligned.apk
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Clash-v1.1-apk
-          path: dist/Clash-v1.1.apk
+          name: Clash-v1.2-apk
+          path: dist/Clash-v1.2.apk
 
-      - name: Publish Official v1.1 Release
+      - name: Publish Official v1.2 Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1
-          name: Clash v1.1
+          tag_name: v1.2
+          name: Clash v1.2
           body: |
-            Clash Android 正式版 v1.1，精简交互布局并全面优化节点导入、规则分流与测速准确度。
+            Clash Android 正式版 v1.2，新增首页内置三档「去广告」模块，保持极简轻快与高稳定性。
 
             ### 工作原理简述
-            通过 Android 系统 `VpnService` 建立虚拟 TUN 网卡拦截本机流量，借助用户态 `gVisor` 协议栈将数据包交给内嵌的 `mihomo` 核心进行规则分流与多协议转发；出站连接通过 `VpnService.protect` 绕过隧道避免回环，并配合本地 `fake-ip` DNS 与内置离线地理库（Country / ASN / GeoIP / GeoSite）完成快速解析与分流。
+            通过 Android 系统 `VpnService` 建立虚拟 TUN 网卡拦截本机流量，借助用户态 `gVisor` 协议栈将数据包交给内嵌的 `mihomo` 核心进行规则分流与多协议转发；出站连接通过 `VpnService.protect` 绕过隧道避免回环，并配合本地 `fake-ip` DNS 与内置离线地理/去广告二进制规则库（Country / ASN / GeoIP / GeoSite / MRS）完成毫秒级解析、分流与广告拦截。
 
-            ### v1.1 主要更新
-            - **全新极简首页**：首页 2×2 卡片精简为「下载 / 上传 / 节点分流 / 应用分流」，界面更清爽。
-            - **「全部节点」平铺与未连接直测**：「节点」页直接平铺展示配置内所有真实节点，导入后无需开启代理即可直接测速与切换主出口；支持单节点与订阅链接留空名称时自动提取原名。
-            - **更稳更准的延迟测速**：默认切换为低开销 Cloudflare HTTP 204 测速并带 HTTPS 自动重试，优化连接保护时机，大幅减少超时与抖动。
-            - **「节点分流」与「应用分流」**：首页「节点分流」按 YAML 原顺序管理各策略组并内置「域名检测」（修复远程规则集加载与嵌套测速）；「应用分流」黑白名单新增清晰逻辑提示。
-            - **内置三档去广告**：首页新增扁平去广告模块（关闭 / 轻度秋风规则 / 增强双规则），离线 `.mrs` 内置秒开 + 联网自动保鲜，采用 `REJECT` 秒拒不卡开屏并支持热切换。
+            ### v1.2 主要更新
+            - **内置三档「去广告」模块**：首页新增扁平紧凑的「关闭 / 轻度 / 增强」三档切换条，开着代理可直接热切换生效，不断 VPN。
+              - **轻度**：内置秋风官方 `AWAvenue-Ads-Rule-Clash.mrs`（极简低误杀，专攻 App 开屏与广告 SDK）。
+              - **增强**：叠加 MetaCubeX 官方全量 `category-ads-all.mrs`（全面覆盖国内外网页弹窗、广告跳转与隐私追踪）。
+              - **离线秒开 + 自动保鲜**：打包时内置官方离线 `.mrs` 文件，联网后每 24 小时后台静默更新，采用 `REJECT` 毫秒级拒连不卡开屏。
+            - **延续 v1.1 核心优化**：极简首页与「全部节点」平铺、未开代理直测速、Cloudflare HTTP 204 + HTTPS 双源自动重试、WiFi ↔ 5G 切网与 HY2 套接字自动重置。
 
-            直接下载下方 **`Clash-v1.1.apk`** 安装即可（如提示签名冲突，先卸载旧版再装）。
+            直接下载下方 **`Clash-v1.2.apk`** 安装即可（如提示签名冲突，先卸载旧版再装）。
           prerelease: false
           make_latest: true
-          files: dist/Clash-v1.1.apk
+          files: dist/Clash-v1.2.apk
